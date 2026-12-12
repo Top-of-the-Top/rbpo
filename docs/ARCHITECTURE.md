@@ -1,6 +1,6 @@
 # Архитектура
 
-Где что лежит в коде. Правила продукта: PROJECT.md. Соглашения по коду: CLAUDE.md §3.
+Где что лежит в коде. Правила продукта: PROJECT.md. Соглашения по коду: AGENTS.md §3.
 
 ## Окружение (`docker-compose.yml`)
 
@@ -31,7 +31,7 @@ Gradle, модули `api`, `worker`, `shared` (клиент брокера и �
 | `user/` | агрегат пользователя, поиск |
 | `team/`, `task/`, `comment/`, `attachment/` (план) | группы B–H из [USE_CASES.md](USE_CASES.md) |
 
-Слои модуля: `domain/` → `application/{services,ports,dto,errors}` → `infrastructure/{http,errors,redis,crypto,persistence}`. Зависимости только внутрь. Подробнее: CLAUDE.md §3.
+Слои модуля: `domain/` → `application/{services,ports,dto,errors}` → `infrastructure/{http,errors,redis,crypto,persistence}`. Зависимости только внутрь. Подробнее: AGENTS.md §3.
 
 `worker`: пакет `notifications/`, читает брокер, шлёт письма (SMTP в проде, локально заглушка в лог, PROJECT.md §9).
 
@@ -57,6 +57,6 @@ Gradle, модули `api`, `worker`, `shared` (клиент брокера и �
 
 React, TypeScript, Vite. Рисует доску и список. Права не решает: показывает подсказки сервера и откатывает карточку при отклонённом переносе (PROJECT.md §6).
 
-## Инструменты (`.claude/`)
+## Инструменты Codex
 
-`skills/`: процедуры. `tools/`: скрипты на `glab` (`issue-create`, `issue-note`, `epic-link`, `epic-status`, общий `_glab.py`). `hooks/guard_branch.py`. `commands/ticket.md`. Подробнее: CLAUDE.md §9.
+Правила проекта находятся в [AGENTS.md](../AGENTS.md). В `.agents/skills/` хранятся навыки, в том числе `$ticket <iid>` для работы над задачей GitLab. В `.codex/tools/` лежат скрипты на `glab` (`issue-create`, `issue-note`, `epic-link`, `epic-status`). Хуки объявлены в `.codex/hooks.json`. [Описание хуков](../.codex/hooks/README.md)

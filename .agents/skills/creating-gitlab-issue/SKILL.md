@@ -9,13 +9,13 @@ description: Use when filing a new GitLab issue in the Vedu (rbpo) repo — repo
 
 Every issue has an English title, English section headings, a **Russian** body, exactly one label per axis, and a **mandatory assignee**. The assignee is what triggers the Telegram notification (GitLab issue webhook → relay → group chat), so an unassigned issue notifies nobody. Confirm title, body, labels and assignee with the user before creating: issues are visible, shared state.
 
-Check the ticket against the product boundary in CLAUDE.md and the use cases in `docs/USE_CASES.md` §4.1 first; a ticket for something outside the boundary is a question for the user, not an issue.
+Check the ticket against the product boundary in AGENTS.md and the use cases in `docs/USE_CASES.md` §4.1 first; a ticket for something outside the boundary is a question for the user, not an issue.
 
 ## Steps
 
-1. Draft the body with the Write tool into a scratch file (UTF-8, structure below).
+1. Draft the body in a scratch file (UTF-8, structure below).
 2. Show the user title, labels, assignee and body; wait for approval.
-3. Validate: `python .claude/tools/issue-create.py --title "…" --body-file body.md --label Backlog,Medium,Backend,Feature --assignee <username> --dry-run`
+3. Validate: `python3 .codex/tools/issue-create.py --title "…" --body-file body.md --label Backlog,Medium,Backend,Feature --assignee <username> --dry-run`
 4. Re-run without `--dry-run`. Report the `iid` and URL it prints.
 
 `--assignee` defaults to the authenticated `glab` user; pass it explicitly when the ticket is for someone else. The tool exits non-zero if a label is unknown, an axis has zero or two labels, the assignee does not exist, or GitLab did not apply what was asked. Do not work around a failure with raw `glab issue create`.

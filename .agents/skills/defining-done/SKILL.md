@@ -9,9 +9,9 @@ Walk Universal + the ONE matching section. Close only if every applicable box ti
 
 ## Universal
 - [ ] Minimal change; no unrelated refactors.
-- [ ] Inside product boundary (CLAUDE.md §1); traces to a use case in `docs/USE_CASES.md` §4.1 or an SR-*.
-- [ ] TDD followed: failing test seen first (CLAUDE.md §4).
-- [ ] `cd backend && ./gradlew test` green for touched module(s); `./gradlew build` passes.
+- [ ] Inside product boundary (AGENTS.md §1); traces to a use case in `docs/USE_CASES.md` §4.1 or an SR-*.
+- [ ] For behavior changes, TDD followed and the new test was seen to fail first (AGENTS.md §4).
+- [ ] Checks in `AGENTS.md` §5 pass for the touched code. For agent tooling, also run the hook tests in `.codex/hooks/README.md`.
 - [ ] No secrets/`.env` in diff; new config keys added to `.env.example`.
 - [ ] Branch `feat|fix|chore|docs/…`, Conventional Commits with `#NN`.
 - [ ] MR has `Closes #NN`, assignee self; ticket label `In Work`.
@@ -36,7 +36,7 @@ Walk Universal + the ONE matching section. Close only if every applicable box ti
 - [ ] Destructive change staged (add → backfill → switch → drop).
 
 ## Deploy / config
-- [ ] `docker compose config` valid; secrets only to services that need them (worker gets Redis vars only).
+- [ ] `docker compose config` valid; secrets only to services that need them (worker gets Redis and RabbitMQ credentials).
 - [ ] `.env.example` updated; nothing real committed.
 
 ## Closing the ticket

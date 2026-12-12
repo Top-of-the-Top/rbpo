@@ -17,19 +17,19 @@ No native Epic work items on this GitLab tier. An epic is a plain Issue titled `
 What the epic is, one paragraph. Which use cases (UC-NN, `docs/USE_CASES.md` §4.1) and SR-* it covers.
 
 ### Why / principles
-Why it matters + non-negotiable principles every child follows (CLAUDE.md §1 boundary, §3, §4 TDD).
+Why it matters + non-negotiable principles every child follows (AGENTS.md §1 boundary, §3, §4 TDD).
 
 ### Plan
 Numbered, in execution order. Dependencies inline (`— depends on #NN`), no separate section.
 
 ### Open questions
-Unresolved forks. When closed: ~~strike through~~, mark **resolved**, one-line pointer to the ticket comment holding the reasoning (REQUIRED SUB-SKILL: `recording-decisions`).
+Unresolved forks. When closed: ~~strike through~~, mark **resolved**, one-line pointer to the ticket comment holding the reasoning with the chosen option and rationale.
 ```
 
 ## Rules
 - Every ticket carries checkable acceptance criteria, not prose intent.
 - Detail level: auth-style epics → detailed children; small teammate work → high-level children.
-- Epic must fit the product boundary (CLAUDE.md §1). Outside it → ask the user.
+- Epic must fit the product boundary (AGENTS.md §1). Outside it → ask the user.
 - Keep the Plan current as children close; truth for closure is `epic-status.py`, not the checklist.
 
 ## Mistakes

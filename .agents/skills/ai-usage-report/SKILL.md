@@ -31,7 +31,7 @@ Do NOT include full names, group numbers, or personal emails. Use the `M3`/`A100
 
 ## Infrastructure section stays separate
 
-`AI_USAGE.md` has a one-time "Инфраструктура ИИ" section (tool, `CLAUDE.md` context,
+`AI_USAGE.md` has a one-time "Инфраструктура ИИ" section (tool, `AGENTS.md` context,
 skills, hooks) that is declared once, not per task — do not duplicate it or fold it
 into a task entry. Only touch it if the actual tooling changes (new skill added/removed,
 hook changed); otherwise leave it as is.

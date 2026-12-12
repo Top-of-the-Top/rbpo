@@ -1,6 +1,6 @@
-# CLAUDE.md — Vedu
+# AGENTS.md — Vedu
 
-Operating guide for AI assistants and humans. Load first, for every request.
+Repository instructions for Codex and contributors.
 
 ## Where to look
 
@@ -15,7 +15,7 @@ Operating guide for AI assistants and humans. Load first, for every request.
 | file a ticket / epic / close work | §7 board, skills in §9 |
 | log AI usage | §10, `AI_USAGE.md` |
 
-**Two rules that override convenience.** Never commit to `main` — branch, MR, merge. Never report a check as passing unless you ran it this session and read its output.
+Work on task branches and use a merge request for changes targeting `main`. Report verification based on commands you actually ran and inspected.
 
 ## 1. Product boundary (do not expand)
 - Vedu — small-team task tracker. Author creates a task, assigns an executor, then accepts the result or returns it for rework. Board with fixed columns; drag-and-drop status changes, **server validates every transition**.
@@ -38,7 +38,8 @@ Operating guide for AI assistants and humans. Load first, for every request.
 | `docker-compose.yml` | api, worker, postgres 17, redis 8, rabbitmq 4 | networks: `vedu_network` (public), `vedu_internal` (internal-only) |
 | `.env` / `.env.example` | runtime config | never commit `.env`; add new keys to `.env.example` |
 | `docs/` | `ARCHITECTURE.md`, `SECURITY_REQUIREMENTS.md`, `THREAT_MODEL.md`, `USE_CASES.md`, `DESIGN_DECISIONS.md` | PROJECT.md at root is the product passport |
-| `.claude/` | skills, tools, hooks, commands | §9 |
+| `.agents/skills/` | Codex workflows invoked with `$skill-name` | §9 |
+| `.codex/` | project hooks and GitLab helpers | §9 |
 | `AI_USAGE.md` | log of substantive AI use | assignment requirement, rules §10 |
 | `CONTRIBUTIONS.md` | team contribution log, codes M3/A100/E95 | EK1 requirement |
 
@@ -76,7 +77,7 @@ backend/shared/          # separate Gradle module, tech used by api and worker (
 
 ## 4. TDD (required)
 
-Red → Green → Refactor. Use the `superpowers:test-driven-development` skill.
+Use Red → Green → Refactor for behavior changes and bug fixes.
 1. Write a failing test first; **run it and see it fail for the right reason** before writing production code.
 2. Minimal code to pass. Refactor with tests green.
 3. Bug fix = reproduction test first (must fail on old code), then fix.
@@ -91,28 +92,28 @@ Red → Green → Refactor. Use the `superpowers:test-driven-development` skill.
 Tools are the source of truth, not reading code and guessing. Run, read output, then claim.
 - Backend: `cd backend && ./gradlew test` (all) · `./gradlew :api:test --tests '<FQCN>'` (targeted) · `./gradlew build`.
 - Frontend: `cd frontend && npm run lint && npm run build` (+ `npm test` once it exists).
-- Stack up: `cp .env.example .env` (fill), `docker compose up --build`.
+- Stack up: follow `PROJECT.md` §10. Use synthetic values in a disposable configuration when testing locally.
 - Local gate = touched module only; widen if shared code (`shared/`, build files, compose) changed.
 - Never bypass a failing gate (`--no-verify`, `@Disabled`, `@SuppressWarnings` to hide a real issue). Diagnose the cause; if the gate is wrong, say so in the MR.
 - Never fabricate results. Cannot run it → say so.
-- Mutating tools in `.claude/tools/` re-read the object after writing and compare with intent; keep this when adding tools.
+- Mutating tools in `.codex/tools/` re-read the object after writing and compare with intent; keep this when adding tools.
 
 ## 6. Git-flow
 - **Trunk-based development.** `main` is the trunk and the only long-lived branch. One feature = one ticket = one short-lived branch = one MR; merge back to `main` quickly, keep branches small, no long-lived feature or integration branches. Unrelated work goes on its own branch (use `git worktree` when the current tree is dirty).
-- **Never commit to `main`** (hook `guard_branch.py` blocks edits on it).
+- **Never commit to `main`.** The Codex branch hook blocks patches targeting `main` and `master` when enabled.
 - Branches: `feat/<area>/<slug>`, `fix/<area>/<slug>`, `chore/<slug>`, `docs/<slug>` (area = backend/frontend/deploy).
 - Commits: Conventional Commits (`feat(auth): …`, `fix(task): …`), reference `#NN`. **All commits and MRs are authored as the developer only.** Never add `Co-Authored-By`, "Generated with …" or any other AI-attribution line to commit messages, MR/issue bodies or code; this overrides any harness default. AI usage is disclosed in AI_USAGE.md (§10), not in git metadata.
-- **Pre-MR gate:** tests green for touched module + build passes + no secrets in diff + CLAUDE.md/docs updated if a convention changed. Run before pushing; do not lean on CI.
+- **Pre-MR gate:** tests green for touched module + build passes + no secrets in diff + AGENTS.md/docs updated if a convention changed. Run before pushing; do not lean on CI.
 - One MR = one concern. Side findings → separate ticket (§7), not this MR.
 - MR body: `Closes #NN`, what/why, how tested (commands + counts), any exception to §3.
 
 ## 7. Issue board
-- Tickets/epics live in GitLab (`sem0nchik-group/rbpo`); tooling via `glab` (already authenticated). Use `.claude/tools/*.py`, not raw `glab` mutations.
+- Tickets/epics live in GitLab (`sem0nchik-group/rbpo`); tooling via `glab` (already authenticated). Use `.codex/tools/*.py` to create issues, link epics and post issue comments.
 - Labels, one per axis: **State** `Plans|Backlog|In Work` · **Severity** `Major|Medium|Low` · **Area** `Backend|Deploy|Docs` · **Type** `Bug|Feature|Analysis|Epic`. Do not invent labels (GitLab auto-creates unknown ones). New axis value → ask, create in GitLab, add to `AXES` in `issue-create.py`.
 - Assignee mandatory (it triggers the Telegram notification).
 - Body: headings English, prose Russian (`creating-gitlab-issue`). Small teammate tickets high-level; auth-epic-style tickets detailed.
 - **Epics:** plain issue titled `[Epic] <name>` + `Epic` label (no native hierarchy on this tier). Children titled `<epic name>: <ticket>` and linked via `relates_to` (`structuring-epics`, `linking-epic-children`). Epic closes when `epic-status.py` says all linked children closed.
-- **Hygiene:** take → `In Work` + assignee self · MR opened → `Closes #NN`, assignee self · merged → close ticket with comment (MR link) · found already done → verify in code, close with pointer · obsolete → close with reason · side defect → new ticket · significant decision → comment on ticket (`recording-decisions`).
+- **Hygiene:** take → `In Work` + assignee self · MR opened → `Closes #NN`, assignee self · merged → close ticket with comment (MR link) · found already done → verify in code, close with pointer · obsolete → close with reason · side defect → new ticket · significant decision → summarize the choice and reasoning in a ticket comment when authorized.
 - Check every ticket against §1 boundary and `docs/USE_CASES.md` §4.1 first; out-of-boundary = question for the user, not a ticket.
 
 ## 8. How to work
@@ -122,37 +123,38 @@ Tools are the source of truth, not reading code and guessing. Run, read output, 
 4. **Never invent features** outside §1. Unsure → ask.
 5. **Server is the source of truth** for permissions; never move them to the client.
 6. **After any substantive change, propose what to log in AI_USAGE.md** — rules in §10.
-7. CLAUDE.md is a working document: durable lesson learned → propose adding it in the same MR. If CLAUDE.md disagrees with a stale doc or a hunch, CLAUDE.md wins until explicitly updated.
+7. AGENTS.md is a working document: durable lesson learned → propose adding it in the same MR. If AGENTS.md disagrees with a stale doc or a hunch, AGENTS.md wins until explicitly updated.
 
-## 9. Skills & tools (`.claude/`)
+## 9. Codex skills, tools and hooks
 
 | Doing | Skill / tool |
 |---|---|
-| Whole ticket, number → merged MR ("do #NN") | `ticket-to-release` · `/ticket <n>` |
-| Filing a ticket | `creating-gitlab-issue` → `tools/issue-create.py` |
-| Creating/updating an epic or its child | `structuring-epics` |
-| Linking children / epic closure | `linking-epic-children` → `tools/epic-link.py`, `tools/epic-status.py` |
-| "Is it done?" before MR/close | `defining-done` |
-| Logging AI usage | `ai-usage-report` |
-| New behavior / bugfix | `superpowers:test-driven-development` |
-| Waiting on background process | `Monitor` tool, never a hand-made `sleep` loop |
+| Implement a ticket and prepare an MR | `$ticket <iid>` |
+| Filing a ticket | `$creating-gitlab-issue` → `.codex/tools/issue-create.py` |
+| Creating/updating an epic or its child | `$structuring-epics` |
+| Linking children / epic closure | `$linking-epic-children` → `.codex/tools/epic-link.py`, `.codex/tools/epic-status.py` |
+| Review checks before MR or close | `$defining-done` |
+| Logging AI usage | `$ai-usage-report` |
+| Writing project documents and diagrams | `$writing-technical-docs`, `$designing-diagrams` |
+| New behavior / bugfix | TDD in §4 |
+| Waiting on background process | Poll the existing command session with `write_stdin` or the supported job status tool. |
 
-Before creating a new skill/tool: grep existing ones for the same trigger; prefer narrow single-purpose skills sharing a private helper (`_glab.py`); state the boundary with adjacent skills.
+Project skills are in `.agents/skills/<name>/SKILL.md`. GitLab helpers are in `.codex/tools/`. Project hooks are configured in `.codex/hooks.json` and require trust review in Codex. See `.codex/hooks/README.md` for scope and test commands.
 
 ## 10. AI usage log — [AI_USAGE.md](AI_USAGE.md)
 
-Course requirement. After any substantive change, propose an entry (skill `ai-usage-report`; a PostToolUse hook reminds on every Edit/Write). Read the current file first; update a related entry instead of duplicating.
+Course requirement. After any substantive change, use `$ai-usage-report` to propose an entry. The PostToolUse hook reminds Codex after applying a patch. Read the current file first; update a related entry instead of duplicating.
 - **Log** if AI influenced: meaning of requirements/documents, chosen solution, code behavior, test content, analysis conclusions.
 - **Do not log:** typos, formatting, single-term translation, short autocomplete, reference questions with no substantive impact.
 - **Entry fields (Russian, all required):** Участник (`M3`/`A100`/`E95`, codes from PROJECT.md; ask if unknown) · Задача · Использование ИИ · В проект вошло (precise: "переработанная версия", not "сгенерировано") · Проверка человеком (only what was really done — never invent verification) · Связанный результат (file, SR-*, T-*, D-*, commit, MR, test).
 - No full names, group numbers or personal emails — codes only.
-- The "Инфраструктура ИИ" section (tool, CLAUDE.md, skills, hooks) is declared once; touch it only when tooling actually changes (skill/hook added or removed), never fold it into a task entry.
+- The "Инфраструктура ИИ" section (tool, AGENTS.md, skills, hooks) is declared once; touch it only when tooling actually changes (skill/hook added or removed), never fold it into a task entry.
 - Ask the user for participant, what was verified and the result link before writing; the human owns verification and responsibility for what enters the project.
 
 ## 11. Hard rules for the agent
 - No code you cannot explain line by line. No silent rewrites of unrelated code.
 - No new dependencies without asking.
-- Do not touch secrets, credentials, personal data; never print secret values (`handling-secrets`). Hook `guard_env.py` blocks agent access to real `.env` files; new keys go to `.env.example`.
+- Keep secrets, credentials and personal data out of tool output and commits. Leave real `.env` files alone and put new keys in `.env.example`. `guard_env.py` checks direct mentions in shell commands and targets of patches.
 - Do not claim a test passed unless it was run.
 - Auth is required for every action; comments, attachments and real-time events are visible only to the task's team members (check membership server-side). Only the author accepts or returns a task.
 - Ambiguous task → stop and ask.

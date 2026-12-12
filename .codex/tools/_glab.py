@@ -1,4 +1,4 @@
-"""Private glab helpers shared by the .claude/tools/*.py scripts (Vedu).
+"""Private glab helpers shared by the .codex/tools/*.py scripts (Vedu).
 
 Only what issue creation and epic tooling need.
 All API calls go through `glab api`, so auth is whatever `glab auth login` set up.

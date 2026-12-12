@@ -30,3 +30,6 @@ out/
 
 
 .env
+
+# Python tooling
+__pycache__/
