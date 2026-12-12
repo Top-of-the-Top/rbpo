@@ -33,7 +33,7 @@ Operating guide for AI assistants and humans. Load first, for every request.
 | `backend/` | Gradle multi-module, Java 25, Spring Boot 4.1 | `settings.gradle.kts`, wrapper `./gradlew` |
 | `backend/api/` | REST API (`vedu-api`, :8080) | Postgres (JPA + Flyway), Redis (OTP, refresh tokens), publishes to RabbitMQ via `shared` |
 | `backend/worker/` | Async consumer (`vedu-worker`) | Redis + RabbitMQ only; package `notifications`; no JWT/crypto secrets |
-| `backend/shared/` | Library used by api and worker | `ru.veduteam.vedu.shared.broker`: `BrokerClient`, message contract (`BrokerMessage`, `SendEmailMessage`), RabbitMQ topology; no business logic, not a Boot app |
+| `backend/shared/` | Library used by api and worker | `vedu.shared.broker`: `BrokerClient`, message contract (`BrokerMessage`, `SendEmailMessage`), RabbitMQ topology; no business logic, not a Boot app |
 | `frontend/` | React + TypeScript + Vite | `npm` scripts in `package.json` |
 | `docker-compose.yml` | api, worker, postgres 17, redis 8, rabbitmq 4 | networks: `vedu_network` (public), `vedu_internal` (internal-only) |
 | `.env` / `.env.example` | runtime config | never commit `.env`; add new keys to `.env.example` |
@@ -51,7 +51,7 @@ Operating guide for AI assistants and humans. Load first, for every request.
 
 **Modular monolith, Clean Architecture per module.** Dependencies point inward: `infrastructure → application → domain`.
 ```
-backend/api/src/main/java/ru/veduteam/vedu/<module>/        # auth, user, (team, task, ...)
+backend/api/src/main/java/vedu/<module>/        # auth, user, (team, task, ...)
 ├── domain/             # entities, value objects, domain errors; NO Spring/JPA/Redis/HTTP imports
 │   └── errors/
 ├── application/        # use-cases
