@@ -9,6 +9,7 @@ workflow:
 
 backend:
   stage: build
+  coverage: '/Backend LINE ([0-9]+\.[0-9]+)%/'
   image: eclipse-temurin:25-jdk@sha256:83f4a7fc27df94dcc7b8de04d14cbbba8da14406f921e966969c3b09000aa507
   services:
     - name: postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
@@ -55,7 +56,11 @@ backend:
         export "$name=$(openssl rand -base64 32)"
       done
       cd backend
-      ./gradlew --no-daemon build
+      ./gradlew --no-daemon build coverageSummary --continue
+      for module in api shared worker; do
+        test -s "$module/build/reports/jacoco/test/jacocoTestReport.xml"
+        test -s "$module/build/reports/jacoco/test/html/index.html"
+      done
       mkdir -p packages
       find api/build/libs worker/build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} packages/ \;
       test -s api/build/reports/openapi.json
@@ -65,7 +70,11 @@ backend:
     expire_in: 3 days
     reports:
       junit: backend/*/build/test-results/test/TEST-*.xml
+      coverage_report:
+        coverage_format: jacoco
+        path: backend/*/build/reports/jacoco/test/jacocoTestReport.xml
     paths:
+      - backend/*/build/reports/jacoco/test/
       - backend/api/build/reports/openapi.json
       - backend/api/build/reports/schema.graphqls
       - backend/packages/*.jar

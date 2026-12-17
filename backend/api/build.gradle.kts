@@ -4,6 +4,12 @@ plugins {
 	id("io.spring.dependency-management")
 }
 
+tasks.test {
+	inputs.files(listOf("api", "shared", "worker").map { rootProject.fileTree("$it/src/main/java") })
+		.withPropertyName("architectureSources")
+		.withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("io.jsonwebtoken:jjwt-api:0.12.6")
