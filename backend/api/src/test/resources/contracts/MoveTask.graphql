@@ -1,0 +1,6 @@
+mutation MoveTask($input: MoveTaskInput!) {
+  moveTask(input: $input) {
+    task { id status version }
+    error { code }
+  }
+}

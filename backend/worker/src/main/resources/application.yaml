@@ -1,19 +1,30 @@
 spring:
   application:
     name: vedu-worker
-
   main:
     web-application-type: none
     keep-alive: true
-
-  data:
-    redis:
-      host: ${REDIS_HOST}
-      port: ${REDIS_PORT}
-      password: ${REDIS_PASSWORD}
-
+  mail:
+    host: ${SMTP_HOST:mailpit}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp:
+        auth: ${SMTP_AUTH:true}
+        starttls.enable: ${SMTP_TLS:true}
+        starttls.required: ${SMTP_TLS:true}
+        ssl.checkserveridentity: true
+        connectiontimeout: 3000
+        timeout: 8000
+        writetimeout: 8000
   rabbitmq:
     host: ${RABBITMQ_HOST}
     port: ${RABBITMQ_PORT}
     username: ${RABBITMQ_USER}
     password: ${RABBITMQ_PASSWORD}
+    listener:
+      simple:
+        concurrency: 2
+        prefetch: 1
+        default-requeue-rejected: false

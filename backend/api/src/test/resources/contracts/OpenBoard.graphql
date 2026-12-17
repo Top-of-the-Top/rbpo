@@ -1,0 +1,12 @@
+query OpenBoard($teamId: ID!, $columns: [BoardColumnInput!]) {
+  board(teamId: $teamId, columns: $columns) {
+    teamId
+    columns {
+      status
+      cards {
+        nodes { id title version assignee { id username } priority dueDate overdue }
+        pageInfo { endCursor hasNextPage }
+      }
+    }
+  }
+}

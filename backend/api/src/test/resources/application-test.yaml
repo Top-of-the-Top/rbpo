@@ -1,0 +1,9 @@
+security:
+  require-tls: false
+  rate-prefix: test-${random.uuid}
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

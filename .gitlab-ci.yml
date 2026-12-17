@@ -1,0 +1,125 @@
+stages: [build, security]
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH || $CI_COMMIT_TAG'
+
+backend:
+  stage: build
+  coverage: '/Backend LINE ([0-9]+\.[0-9]+)%/'
+  image: eclipse-temurin:25-jdk@sha256:83f4a7fc27df94dcc7b8de04d14cbbba8da14406f921e966969c3b09000aa507
+  services:
+    - name: postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+      alias: postgres
+    - name: redis:8-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0
+      alias: redis
+      command: ["sh", "-ec", 'exec redis-server --requirepass "$REDIS_PASSWORD"']
+    - name: rabbitmq:4.3.6-management-alpine@sha256:628bd74c1c7e2a820bf417b32e75eed1bd8d517345d9749ee8bd4076ae393abe
+      alias: rabbitmq
+    - name: cgr.dev/chainguard/minio@sha256:3614fc2e165a6ac257b6481a0ce244522e3caeff331dae97ce80620cf1720486
+      alias: minio
+      command: ["server", "/tmp/data"]
+  variables:
+    FF_NETWORK_PER_BUILD: "true"
+    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+    SPRING_PROFILES_ACTIVE: test
+    WEB_ORIGIN: "https://localhost"
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_DB: vedu_test
+    POSTGRES_USER: vedu_test
+    POSTGRES_PASSWORD: "ci-pg-$CI_PIPELINE_IID"
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    REDIS_PASSWORD: "ci-redis-$CI_PIPELINE_IID"
+    RABBITMQ_HOST: rabbitmq
+    RABBITMQ_PORT: "5672"
+    RABBITMQ_DEFAULT_USER: vedu_test
+    RABBITMQ_DEFAULT_PASS: "ci-rabbit-$CI_PIPELINE_IID"
+    MINIO_ENDPOINT: "http://minio:9000"
+    MINIO_ROOT_USER: vedu_test
+    MINIO_ROOT_PASSWORD: "ci-minio-$CI_PIPELINE_IID"
+    VEDU_MINIO_TEST: "true"
+    VEDU_MINIO_BOOTSTRAP: "true"
+  cache:
+    key: "gradle-$CI_COMMIT_REF_SLUG"
+    paths: [.gradle/wrapper/, .gradle/caches/]
+  script:
+    - |
+      set -eu
+      export RABBITMQ_USER="$RABBITMQ_DEFAULT_USER" RABBITMQ_PASSWORD="$RABBITMQ_DEFAULT_PASS"
+      export MINIO_ACCESS_KEY="$MINIO_ROOT_USER" MINIO_SECRET_KEY="$MINIO_ROOT_PASSWORD"
+      for name in EMAIL_ENCRYPTION_KEY EMAIL_IV_KEY OTP_SECRET JWT_SECRET WORKER_API_KEY; do
+        export "$name=$(openssl rand -base64 32)"
+      done
+      cd backend
+      ./gradlew --no-daemon build coverageSummary --continue
+      for module in api shared worker; do
+        test -s "$module/build/reports/jacoco/test/jacocoTestReport.xml"
+        test -s "$module/build/reports/jacoco/test/html/index.html"
+      done
+      mkdir -p packages
+      find api/build/libs worker/build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} packages/ \;
+      test -s api/build/reports/openapi.json
+      test -s api/build/reports/schema.graphqls
+  artifacts:
+    when: always
+    expire_in: 3 days
+    reports:
+      junit: backend/*/build/test-results/test/TEST-*.xml
+      coverage_report:
+        coverage_format: jacoco
+        path: backend/*/build/reports/jacoco/test/jacocoTestReport.xml
+    paths:
+      - backend/*/build/reports/jacoco/test/
+      - backend/api/build/reports/openapi.json
+      - backend/api/build/reports/schema.graphqls
+      - backend/packages/*.jar
+
+sast:
+  stage: security
+  image:
+    name: semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+    entrypoint: [""]
+  dependencies: []
+  script:
+    - >-
+      semgrep scan --metrics=off --config p/java --error --severity ERROR
+      --json --output semgrep.json backend/api/src/main/java
+      backend/worker/src/main/java backend/shared/src/main/java
+  artifacts:
+    when: always
+    expire_in: 3 days
+    paths: [semgrep.json]
+
+dependency_scan:
+  stage: security
+  image:
+    name: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    entrypoint: [""]
+  dependencies: [backend]
+  script:
+    - >-
+      trivy rootfs --no-progress --scanners vuln --pkg-types library
+      --severity HIGH,CRITICAL --exit-code 1 --format json --output trivy.json backend/packages
+    - grep -q '"Packages"' trivy.json
+  artifacts:
+    when: always
+    expire_in: 3 days
+    paths: [trivy.json]
+
+secret_scan:
+  stage: security
+  image:
+    name: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    entrypoint: [""]
+  dependencies: []
+  script:
+    - gitleaks dir --redact --report-format json --report-path gitleaks.json .
+  artifacts:
+    when: always
+    expire_in: 3 days
+    paths: [gitleaks.json]
