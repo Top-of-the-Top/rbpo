@@ -1,94 +1,104 @@
 package vedu.auth.application.services;
 
+import java.time.Duration;
 import java.util.Locale;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
+import vedu.auth.application.dto.Challenge;
+import vedu.auth.application.dto.ChangePasswordRequest;
 import vedu.auth.application.dto.LoginRequest;
-import vedu.auth.application.dto.RefreshTokenClaims;
-import vedu.auth.application.dto.RefreshTokenRequest;
 import vedu.auth.application.dto.RegisterRequest;
+import vedu.auth.application.dto.SetPasswordRequest;
 import vedu.auth.application.dto.TokenPair;
-import vedu.auth.application.dto.UserDetails;
+import vedu.auth.application.dto.VerifyRequest;
 import vedu.auth.application.ports.Encrypter;
 import vedu.auth.application.ports.PasswordHasher;
-import vedu.auth.application.ports.RefreshTokenStore;
-import vedu.auth.domain.errors.EmailTakenException;
+import vedu.auth.application.ports.RateLimiter;
+import vedu.auth.domain.OneTimeCode;
+import vedu.auth.domain.OneTimeCode.Purpose;
+import vedu.auth.domain.errors.InvalidCodeException;
 import vedu.auth.domain.errors.InvalidCredentialsException;
-import vedu.auth.domain.errors.InvalidRefreshTokenException;
 import vedu.auth.domain.errors.UsernameTakenException;
-import vedu.user.application.UserRepository;
-import vedu.user.domain.User;
+import vedu.user.application.UserService;
+import vedu.user.application.UserService.Credentials;
 
 @Service
 public class AuthService {
-  private final UserRepository userRepository;
-  private final PasswordHasher passwordHasher;
+  private final UserService users;
+  private final PasswordHasher passwords;
   private final Encrypter encrypter;
-  private final JwtService jwtService;
-  private final RefreshTokenStore refreshTokenStore;
+  private final SessionService sessions;
+  private final OtpService otp;
+  private final RateLimiter limits;
+  private final String dummyHash;
 
-  public AuthService(UserRepository userRepository, PasswordHasher passwordHasher, Encrypter encrypter,
-      JwtService jwtService, RefreshTokenStore refreshTokenStore) {
-    this.userRepository = userRepository;
-    this.passwordHasher = passwordHasher;
+  public AuthService(UserService users, PasswordHasher passwords, Encrypter encrypter, SessionService sessions,
+                     OtpService otp, RateLimiter limits) {
+    this.users = users;
+    this.passwords = passwords;
     this.encrypter = encrypter;
-    this.jwtService = jwtService;
-    this.refreshTokenStore = refreshTokenStore;
+    this.sessions = sessions;
+    this.otp = otp;
+    this.limits = limits;
+    this.dummyHash = passwords.hash(UUID.randomUUID().toString());
   }
 
-  @Transactional
-  public TokenPair register(RegisterRequest request) {
-    if (userRepository.existsByUsername(request.username())) {
-      throw new UsernameTakenException();
+  public Challenge register(RegisterRequest input) {
+    if (users.usernameTaken(input.username())) throw new UsernameTakenException();
+    String encrypted = encrypter.encrypt(input.email().strip().toLowerCase(Locale.ROOT));
+    String hash = passwords.hash(input.password());
+    if (users.registered(encrypted)) {
+      return otp.start(OneTimeCode.account(Purpose.NOTICE, input.username(), encrypted, null, 0));
     }
+    return otp.start(OneTimeCode.registration(input.username(), encrypted, input.displayName().strip(), hash));
+  }
 
-    String encryptedEmail = encrypter.encrypt(normalizeEmail(request.email()));
-    if (userRepository.existsByEncryptedEmail(encryptedEmail)) {
-      throw new EmailTakenException();
+  public Challenge login(LoginRequest input) {
+    var account = users.byLogin(input.username());
+    checkPassword(input.username(), input.password(), account.map(Credentials::hash).orElse(dummyHash));
+    return otp.start(forUser(Purpose.LOGIN, account.orElseThrow(InvalidCredentialsException::new)));
+  }
+
+  public TokenPair verify(VerifyRequest input) {
+    var pending = otp.consume(input.challengeId(), input.code(), Purpose.REGISTER, Purpose.LOGIN);
+    if (pending.purpose() == Purpose.REGISTER) {
+      var id = users.register(pending.username(), pending.displayName(), pending.encryptedEmail(), pending.passwordHash());
+      return sessions.issue(id);
     }
-
-    User user = new User(request.username(), encryptedEmail, passwordHasher.hash(request.password()));
-    return issueTokens(userRepository.saveAndFlush(user));
+    var user = users.byId(pending.userId()).filter(account -> account.version() == pending.credentialVersion())
+        .orElseThrow(InvalidCodeException::new);
+    return sessions.issue(user);
   }
 
-  public TokenPair login(LoginRequest request) {
-    User user = userRepository.findByUsername(request.username())
-        .filter(found -> passwordHasher.matches(request.password(), found.getPasswordHash()))
-        .orElseThrow(InvalidCredentialsException::new);
-    return issueTokens(user);
+  public Challenge recover(String username) {
+    var pending = users.byLogin(username).map(user -> forUser(Purpose.RECOVER, user))
+        .orElseGet(() -> OneTimeCode.account(Purpose.UNKNOWN, username, null, null, 0));
+    return otp.start(pending);
   }
 
-  public TokenPair refresh(RefreshTokenRequest request) {
-    RefreshTokenClaims claims = jwtService.parseRefreshToken(request.refreshToken());
-    if (!refreshTokenStore.consume(claims.tokenId())) {
-      throw new InvalidRefreshTokenException();
-    }
-
-    User user = userRepository.findById(claims.userId()).orElseThrow(InvalidRefreshTokenException::new);
-    return issueTokens(user);
+  public Challenge changePassword(UUID actor, ChangePasswordRequest input) {
+    var account = users.byId(actor).orElseThrow(InvalidCredentialsException::new);
+    checkPassword(account.username(), input.currentPassword(), account.hash());
+    return otp.start(forUser(Purpose.CHANGE, account));
   }
 
-  public void logout(RefreshTokenRequest request) {
-    try {
-      refreshTokenStore.consume(jwtService.parseRefreshToken(request.refreshToken()).tokenId());
-    } catch (InvalidRefreshTokenException _) {
+  public void setPassword(SetPasswordRequest input, UUID actor) {
+    var pending = otp.consume(input.challengeId(), input.code(), actor == null ? Purpose.RECOVER : Purpose.CHANGE);
+    if (actor != null && !actor.equals(pending.userId())) throw new InvalidCodeException();
+    if (!users.changePassword(pending.userId(), pending.credentialVersion(), passwords.hash(input.newPassword()))) {
+      throw new InvalidCodeException();
     }
   }
 
-  private TokenPair issueTokens(User user) {
-    UserDetails userDetails = new UserDetails(user.getId(), user.getUsername());
-    String tokenId = UUID.randomUUID().toString();
-
-    String refreshToken = jwtService.generateRefreshToken(userDetails, tokenId);
-    refreshTokenStore.save(tokenId, user.getId(), jwtService.getRefreshTokenTtl());
-
-    return new TokenPair(jwtService.generateAccessToken(userDetails), refreshToken);
+  private void checkPassword(String username, String password, String hash) {
+    limits.acquire("password", username, 5, Duration.ofMinutes(15));
+    if (!passwords.matches(password, hash)) throw new InvalidCredentialsException();
+    limits.clear("password", username);
   }
 
-  private static String normalizeEmail(String email) {
-    return email.trim().toLowerCase(Locale.ROOT);
+  private static OneTimeCode forUser(Purpose purpose, Credentials account) {
+    return OneTimeCode.account(purpose, account.username(), account.encryptedEmail(), account.id(), account.version());
   }
 }

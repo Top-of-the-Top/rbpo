@@ -1,0 +1,109 @@
+type Query {
+  myTeams(first: Int! = 20, after: String): TeamConnection!
+  teamMembers(teamId: ID!, first: Int! = 20, after: String): MemberConnection
+  board(teamId: ID!, columns: [BoardColumnInput!]): Board
+  task(teamId: ID!, taskId: ID!): TaskDetails
+  taskList(teamId: ID!, sort: TaskSort! = CREATED, direction: SortDirection! = DESC, first: Int! = 20, after: String): TaskCardConnection
+}
+
+type Mutation {
+  createTeam(input: CreateTeamInput!): TeamPayload!
+  addTeamMember(input: AddTeamMemberInput!): MemberPayload!
+  removeTeamMember(input: RemoveTeamMemberInput!): RemovalPayload!
+  createTask(input: CreateTaskInput!): CreateTaskPayload!
+  moveTask(input: MoveTaskInput!): MoveTaskPayload!
+  reassignTask(input: ReassignTaskInput!): CreateTaskPayload!
+}
+
+type PageInfo { hasNextPage: Boolean!, endCursor: String }
+type UserSummary { id: ID!, username: String!, displayName: String! }
+enum TeamRole { CREATOR MEMBER }
+type Team { id: ID!, name: String!, myRole: TeamRole!, creatorId: ID! }
+type TeamConnection { nodes: [Team!]!, pageInfo: PageInfo! }
+type MemberConnection { nodes: [UserSummary!]!, pageInfo: PageInfo! }
+input CreateTeamInput { name: String! }
+input AddTeamMemberInput { teamId: ID!, username: String! }
+input RemoveTeamMemberInput { teamId: ID!, userId: ID! }
+type TeamPayload { team: Team, error: UserError }
+type MemberPayload { member: UserSummary, error: UserError }
+type RemovalPayload { removed: Boolean!, blockingTaskIds: [ID!]!, hasMore: Boolean!, error: UserError }
+
+enum TaskStatus { TODO IN_PROGRESS IN_REVIEW DONE }
+enum TaskAction { EDIT DELETE REASSIGN MANAGE_SUBTASKS TOGGLE_SUBTASK COMMENT ATTACH }
+enum TaskPriority { LOW NORMAL HIGH }
+enum Recurrence { NONE DAILY WEEKLY MONTHLY }
+enum TaskSort { CREATED TITLE STATUS PRIORITY ASSIGNEE AUTHOR DUE_DATE }
+enum SortDirection { ASC DESC }
+
+input BoardColumnInput { status: TaskStatus!, first: Int! = 20, after: String }
+type Board { teamId: ID!, columns: [BoardColumn!]! }
+type BoardColumn { status: TaskStatus!, cards: TaskCardConnection! }
+type TaskCardConnection { nodes: [TaskCard!]!, pageInfo: PageInfo! }
+type TaskCard {
+  id: ID!
+  title: String!
+  status: TaskStatus!
+  version: Int!
+  assignee: UserSummary!
+  author: UserSummary!
+  priority: TaskPriority!
+  dueDate: String
+  overdue: Boolean!
+  subtaskCount: Int!
+  completedSubtasks: Int!
+  hasComments: Boolean!
+  hasAttachments: Boolean!
+}
+type TaskDetails {
+  teamId: ID!
+  card: TaskCard!
+  description: String!
+  recurrence: Recurrence!
+  allowedTransitions: [TaskStatus!]!
+  allowedActions: [TaskAction!]!
+  subtasks: [Subtask!]!
+  comments: CommentConnection!
+  history: HistoryConnection!
+}
+type Subtask { id: ID!, title: String!, done: Boolean! }
+type CommentConnection { nodes: [Comment!]!, pageInfo: PageInfo! }
+type HistoryConnection { nodes: [Transition!]!, pageInfo: PageInfo! }
+type Comment { id: ID!, author: UserSummary!, text: String!, createdAt: String!, mentions: [ID!]! }
+type Transition {
+  version: Int!
+  actor: UserSummary!
+  fromStatus: TaskStatus!
+  toStatus: TaskStatus!
+  reason: String
+  occurredAt: String!
+}
+
+input CreateTaskInput {
+  teamId: ID!
+  title: String!
+  description: String!
+  assigneeId: ID!
+  priority: TaskPriority! = NORMAL
+  "ISO calendar date, e.g. 2027-10-12."
+  dueDate: String
+  recurrence: Recurrence! = NONE
+}
+input MoveTaskInput {
+  teamId: ID!
+  taskId: ID!
+  toStatus: TaskStatus!
+  expectedVersion: Int!
+  reason: String
+}
+input ReassignTaskInput { teamId: ID!, taskId: ID!, assigneeId: ID!, expectedVersion: Int! }
+type CreateTaskPayload { task: TaskCard, error: UserError }
+type MoveTaskPayload { task: TaskCard, error: MoveTaskError }
+type MoveTaskError { code: MoveTaskErrorCode! }
+enum MoveTaskErrorCode {
+  NOT_FOUND FORBIDDEN_ACTION STALE_VERSION INVALID_TRANSITION REASON_REQUIRED INVALID_INPUT
+}
+type UserError { code: UserErrorCode!, field: String }
+enum UserErrorCode {
+  NOT_FOUND FORBIDDEN_ACTION INVALID_INPUT USER_NOT_FOUND ALREADY_MEMBER INVALID_ASSIGNEE
+  OPEN_TASKS STALE_VERSION INVALID_TRANSITION TASK_CLOSED
+}

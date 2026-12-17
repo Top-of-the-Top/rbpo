@@ -1,0 +1,13 @@
+query OpenTask($teamId: ID!, $taskId: ID!) {
+  task(teamId: $teamId, taskId: $taskId) {
+    card { id title version status assignee { id } author { id } }
+    description
+    allowedActions
+    allowedTransitions
+    recurrence
+    subtasks { id title done }
+    comments { nodes { id author { username } text mentions createdAt } pageInfo { endCursor hasNextPage } }
+    history { nodes { version actor { id } fromStatus toStatus reason occurredAt } pageInfo { endCursor hasNextPage } }
+    attachments { id name size uploaderId }
+  }
+}

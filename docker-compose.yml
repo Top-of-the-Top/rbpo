@@ -1,118 +1,178 @@
+x-rabbit: &rabbit
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: 5672
+  RABBITMQ_USER: ${RABBITMQ_USER:?required}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?required}
+
+x-minio-admin: &minio-admin
+  MINIO_ROOT_USER: ${MINIO_ROOT_USER:?required}
+  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?required}
+
+x-minio-api: &minio-api
+  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?required}
+  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?required}
+
 services:
+  nginx:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    restart: unless-stopped
+    ports:
+      - "${HTTPS_BIND:-127.0.0.1}:443:443"
+    volumes:
+      - ./deploy/nginx:/etc/nginx/templates:ro
+      - ${TLS_DIR:-./.local/tls}:/etc/vedu-tls:ro
+      - ${INTERNAL_TLS_DIR:-./.local/internal}/ca.pem:/etc/vedu-internal/ca.pem:ro
+    environment:
+      API_HOST: ${API_HOST:-localhost}
+      UPLOAD_HOST: ${UPLOAD_HOST:-uploads.localhost}
+      WEB_ORIGIN: ${WEB_ORIGIN:-https://localhost}
+    depends_on:
+      - api
+      - minio
+    networks: [vedu_network, vedu_internal]
+
   api:
     build:
       context: ./backend
       args:
         MODULE: api
-    container_name: vedu-api
-    restart: always
-    env_file: .env
+    restart: unless-stopped
+    group_add: ["${INTERNAL_TLS_GID:-1000}"]
+    volumes:
+      - ${INTERNAL_TLS_DIR:-./.local/internal}/cert.pem:/run/vedu/cert.pem:ro
+      - ${INTERNAL_TLS_DIR:-./.local/internal}/key.pem:/run/vedu/key.pem:ro
+    environment:
+      <<: [*rabbit, *minio-api]
+      SERVER_SSL_ENABLED: "true"
+      SERVER_SSL_CERTIFICATE: file:/run/vedu/cert.pem
+      SERVER_SSL_CERTIFICATEPRIVATEKEY: file:/run/vedu/key.pem
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:?required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_DB: ${POSTGRES_DB:?required}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?required}
+      JWT_SECRET: ${JWT_SECRET:?required}
+      EMAIL_ENCRYPTION_KEY: ${EMAIL_ENCRYPTION_KEY:?required}
+      EMAIL_IV_KEY: ${EMAIL_IV_KEY:?required}
+      OTP_SECRET: ${OTP_SECRET:?required}
+      WORKER_API_KEY: ${WORKER_API_KEY:?required}
+      MINIO_ENDPOINT: http://minio:9000
+      UPLOAD_ORIGIN: https://${UPLOAD_HOST:-uploads.localhost}
+      WEB_ORIGIN: ${WEB_ORIGIN:-https://localhost}
+      SPRING_TASK_SCHEDULING_POOL_SIZE: 3
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-    ports:
-      - "8080:8080"
-    networks:
-      - vedu_network
-      - vedu_internal
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      minio-bootstrap: {condition: service_completed_successfully}
+    networks: [vedu_internal]
 
   worker:
     build:
       context: ./backend
       args:
         MODULE: worker
-    container_name: vedu-worker
-    restart: always
-    # Only what the worker uses — not the whole .env with JWT and encryption keys.
+    restart: unless-stopped
+    volumes:
+      - ${INTERNAL_TLS_DIR:-./.local/internal}/ca.pem:/run/vedu/ca.pem:ro
     environment:
-      REDIS_HOST: ${REDIS_HOST}
-      REDIS_PORT: ${REDIS_PORT}
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-      RABBITMQ_HOST: ${RABBITMQ_HOST}
-      RABBITMQ_PORT: ${RABBITMQ_PORT}
-      RABBITMQ_USER: ${RABBITMQ_USER}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      <<: *rabbit
+      WORKER_API_KEY: ${WORKER_API_KEY:?required}
+      API_INTERNAL_URL: https://api:8080
+      API_CA_CERT: /run/vedu/ca.pem
+      SMTP_HOST: ${SMTP_HOST:?required}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_AUTH: ${SMTP_AUTH:-true}
+      SMTP_TLS: ${SMTP_TLS:-true}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:?required}
     depends_on:
-      redis:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-    networks:
-      - vedu_internal
+      api: {condition: service_started}
+      rabbitmq: {condition: service_healthy}
+    networks: [vedu_internal, mail_egress]
 
   postgres:
-    image: postgres:17-alpine
-    restart: always
-    container_name: vedu-postgres
-    command: ["postgres", "-p", "${POSTGRES_PORT}"]
+    image: postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    networks:
-      - vedu_internal
+      POSTGRES_USER: ${POSTGRES_USER:?required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      POSTGRES_DB: ${POSTGRES_DB:?required}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [vedu_internal]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -p ${POSTGRES_PORT} -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
-      retries: 5
-      start_period: 10s
+      retries: 10
 
   redis:
-    image: redis:8-alpine
-    restart: always
-    container_name: vedu-redis
-    command: >
-      redis-server
-      --port ${REDIS_PORT}
-      --requirepass ${REDIS_PASSWORD}
+    image: redis:8-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?required}"]
     environment:
-      REDIS_PORT: ${REDIS_PORT}
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-    volumes:
-      - redisdata:/data
-    networks:
-      - vedu_internal
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?required}
+    volumes: [redisdata:/data]
+    networks: [vedu_internal]
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -p $${REDIS_PORT} -a $${REDIS_PASSWORD} ping | grep PONG"]
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
       interval: 5s
-      timeout: 3s
-      retries: 5
-      start_period: 5s
+      timeout: 5s
+      retries: 10
 
   rabbitmq:
-    image: rabbitmq:4-management-alpine
-    restart: always
-    container_name: vedu-rabbitmq
+    image: rabbitmq:4.3.6-management-alpine@sha256:628bd74c1c7e2a820bf417b32e75eed1bd8d517345d9749ee8bd4076ae393abe
+    restart: unless-stopped
+    hostname: vedu-rabbitmq
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
-      RABBITMQ_NODE_PORT: ${RABBITMQ_PORT}
-    volumes:
-      - rabbitmqdata:/var/lib/rabbitmq
-    networks:
-      - vedu_internal
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?required}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?required}
+    volumes: [rabbitmqdata:/var/lib/rabbitmq]
+    networks: [vedu_internal]
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 5
-      start_period: 20s
+      retries: 15
+
+  minio-volume:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    entrypoint: ["chown", "65532:65532", "/data"]
+    volumes: [miniodata:/data]
+    network_mode: none
+
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:3614fc2e165a6ac257b6481a0ce244522e3caeff331dae97ce80620cf1720486
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      <<: *minio-admin
+      MINIO_BROWSER: "off"
+    volumes: [miniodata:/data]
+    networks: [vedu_internal]
+    depends_on:
+      minio-volume: {condition: service_completed_successfully}
+
+  minio-bootstrap:
+    build: ./deploy/minio
+    environment:
+      <<: [*minio-admin, *minio-api]
+    depends_on: [minio]
+    networks: [vedu_internal]
 
 volumes:
   pgdata:
   redisdata:
   rabbitmqdata:
+  miniodata:
 
 networks:
   vedu_network:
-    driver: bridge
+  mail_egress:
   vedu_internal:
-    driver: bridge
     internal: true

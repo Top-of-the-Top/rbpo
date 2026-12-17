@@ -1,16 +1,22 @@
 # Vedu
 
-Таск-трекер для небольших команд. Автор создаёт задачу и назначает исполнителя, исполнитель меняет статус по ходу работы, автор принимает результат или возвращает на доработку. Доска с фиксированными статусами, права на каждое действие проверяются на сервере.
+Трекер задач для небольших команд. Автор назначает исполнителя и принимает результат или возвращает задачу на доработку. Сервер проверяет роль участника и допустимость каждого перехода на доске.
 
-Подробнее: паспорт продукта [PROJECT.md](PROJECT.md), требования безопасности [docs/SECURITY_REQUIREMENTS.md](docs/SECURITY_REQUIREMENTS.md), модель угроз [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), проектные решения [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md).
+[Паспорт продукта](PROJECT.md) · [REST и GraphQL](docs/BACKEND_API.md) · [Окружение и нагрузка](docs/DELIVERY.md) · [Требования безопасности](docs/SECURITY_REQUIREMENTS.md) · [Модель угроз](docs/THREAT_MODEL.md) · [Проектные решения](docs/DESIGN_DECISIONS.md)
 
-## Запуск
+## Запуск бэкенда
 
-Нужен Docker и Docker Compose.
+Нужны Docker с Compose v2 и OpenSSL с поддержкой `-addext`. Из корня чистого клона один раз создайте локальные секреты и тестовый TLS-сертификат. Повторный запуск использует содержимое `.local/`.
 
 ```bash
-cp .env.example .env   # заполнить JWT_SECRET, EMAIL_ENCRYPTION_KEY, EMAIL_IV_KEY и пароли БД/Redis/RabbitMQ
-docker compose up --build
+sh deploy/init-dev.sh
+docker compose --env-file .local/dev.env -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
-API поднимается на `http://localhost:8080`. Проверка работоспособности и остальные детали запуска: [PROJECT.md §10](PROJECT.md#10-локальный-запуск).
+После старта API откройте [Swagger UI](https://localhost/swagger-ui/index.html) и [локальную почту Mailpit](http://127.0.0.1:8025). Сертификат самоподписанный. Проверка без изменения системного хранилища доверия использует Python 3 и этот сертификат.
+
+```bash
+python3 deploy/smoke.py
+```
+
+Сценарий регистрирует три тестовых аккаунта через письма, создаёт команду и задачу, проверяет уведомление о назначении, права на вложения и отзыв доступа. [Пошаговая проверка и остановка стенда](docs/DELIVERY.md#локальный-стенд).

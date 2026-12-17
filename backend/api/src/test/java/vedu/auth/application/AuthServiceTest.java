@@ -1,14 +1,8 @@
 package vedu.auth.application;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 import java.time.Duration;
 import java.util.Base64;
@@ -21,173 +15,189 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 
-import vedu.auth.application.dto.LoginRequest;
-import vedu.auth.application.dto.RefreshTokenClaims;
-import vedu.auth.application.dto.RefreshTokenRequest;
-import vedu.auth.application.dto.RegisterRequest;
-import vedu.auth.application.dto.TokenPair;
-import vedu.auth.application.dto.UserDetails;
-import vedu.auth.application.ports.Encrypter;
-import vedu.auth.application.ports.PasswordHasher;
-import vedu.auth.application.ports.RefreshTokenStore;
-import vedu.auth.application.services.AuthService;
-import vedu.auth.application.services.JwtService;
-import vedu.auth.domain.errors.EmailTakenException;
-import vedu.auth.domain.errors.InvalidCredentialsException;
-import vedu.auth.domain.errors.InvalidRefreshTokenException;
-import vedu.auth.domain.errors.UsernameTakenException;
+import vedu.auth.application.dto.*;
+import vedu.auth.application.ports.*;
+import vedu.auth.application.ports.RefreshTokenStore.Session;
+import vedu.auth.application.services.*;
+import vedu.auth.domain.OneTimeCode;
+import vedu.auth.domain.errors.*;
 import vedu.auth.infrastructure.crypto.SivEncrypter;
 import vedu.user.application.UserRepository;
+import vedu.user.application.UserService;
 import vedu.user.domain.User;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
   private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
-
-  @Mock
-  private UserRepository userRepository;
-  @Mock
-  private PasswordHasher passwordHasher;
-  @Mock
-  private RefreshTokenStore refreshTokenStore;
-
+  private static final String PASSWORD = "password123";
   private final Encrypter encrypter = new SivEncrypter(KEY, KEY);
   private final JwtService jwtService = JwtServiceTest.jwtService((byte) 1, 1_209_600_000L);
+  private final RegisterRequest registration = new RegisterRequest("bob", "Bob", "  Bob@Example.COM ", PASSWORD);
+  private final User user = new User(UUID.randomUUID(), "bob", "Bob", encrypter.encrypt("bob@example.com"),
+      "bcrypt-hash", 0, true);
+  private final UserDetails subject = new UserDetails(user.id(), user.username());
+  private final Session session = new Session(user.id(), 0);
 
-  private AuthService authService;
+  @Mock UserRepository users;
+  @Mock PasswordHasher passwords;
+  @Mock RefreshTokenStore tokens;
+  @Mock RateLimiter limits;
+  @Mock OneTimeCodeRepository codes;
+  @Mock OtpSender sender;
+
+  private AuthService auth;
+  private OtpService otp;
+  private SessionService sessions;
 
   @BeforeEach
   void setUp() {
-    authService = new AuthService(userRepository, passwordHasher, encrypter, jwtService, refreshTokenStore);
+    var accounts = new UserService(users, encrypter);
+    sessions = new SessionService(accounts, jwtService, tokens);
+    otp = new OtpService(codes, ignored -> "123456", sender, limits, encrypter);
+    auth = new AuthService(accounts, passwords, encrypter, sessions, otp, limits);
   }
 
-  private static User userWithId(String username, String passwordHash) {
-    User user = new User(username, "encrypted", passwordHash);
-    ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
-    return user;
+  private OneTimeCode pending() {
+    var capture = ArgumentCaptor.forClass(OneTimeCode.class);
+    verify(codes).replace(isNull(), any(), capture.capture(), eq(Duration.ofMinutes(5)), eq(5));
+    return capture.getValue();
+  }
+
+  private void accept(UUID id, OneTimeCode data) {
+    when(codes.get(id)).thenReturn(Optional.of(data));
+    when(codes.attempt(id, true)).thenReturn(true);
+  }
+
+  private void start() {
+    when(codes.replace(isNull(), any(), any(), any(), anyInt())).thenReturn(true);
   }
 
   @Test
-  void registerSavesUserWithEncryptedNormalizedEmailAndHashedPassword() {
-    when(passwordHasher.hash("password123")).thenReturn("bcrypt-hash");
-    when(userRepository.saveAndFlush(any(User.class))).thenAnswer(call -> {
-      User saved = call.getArgument(0);
-      ReflectionTestUtils.setField(saved, "id", UUID.randomUUID());
-      return saved;
-    });
+  void sr08RegisterPersistsEncryptedNormalizedEmailAndHashOnlyAfterConfirmation() {
+    start();
+    when(passwords.hash(PASSWORD)).thenReturn(user.passwordHash());
+    var challenge = auth.register(registration);
+    verify(users, never()).create(any());
+    verifyNoInteractions(tokens);
+    var attempt = pending();
+    assertThat(attempt.passwordHash()).isEqualTo(user.passwordHash());
+    assertThat(encrypter.decrypt(attempt.encryptedEmail())).isEqualTo("bob@example.com");
 
-    TokenPair tokens = authService.register(new RegisterRequest("bob", "  Bob@Example.COM ", "password123"));
+    accept(challenge.challengeId(), attempt);
+    var saved = ArgumentCaptor.forClass(User.class);
+    when(users.findById(any())).thenAnswer(call -> Optional.of(new User(call.getArgument(0), "bob", "Bob",
+        attempt.encryptedEmail(), attempt.passwordHash(), 0, true)));
 
-    ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
-    verify(userRepository).saveAndFlush(captor.capture());
-    User saved = captor.getValue();
-    assertThat(saved.getUsername()).isEqualTo("bob");
-    assertThat(saved.getPasswordHash()).isEqualTo("bcrypt-hash");
-    assertThat(encrypter.decrypt(saved.getEncryptedEmail())).isEqualTo("bob@example.com");
-
-    RefreshTokenClaims claims = jwtService.parseRefreshToken(tokens.refreshToken());
-    assertThat(claims.userId()).isEqualTo(saved.getId());
-    verify(refreshTokenStore).save(claims.tokenId(), saved.getId(), Duration.ofDays(14));
-    assertThat(tokens.accessToken()).isNotBlank();
+    var pair = auth.verify(new VerifyRequest(challenge.challengeId(), "123456"));
+    verify(users).create(saved.capture());
+    assertThat(saved.getValue().username()).isEqualTo("bob");
+    assertThat(saved.getValue().encryptedEmail()).isEqualTo(user.encryptedEmail());
+    assertThat(saved.getValue().passwordHash()).isEqualTo(user.passwordHash());
+    var claims = jwtService.parseRefreshToken(pair.refreshToken());
+    assertThat(claims.userId()).isEqualTo(saved.getValue().id());
+    verify(tokens).save(claims.tokenId(), new Session(claims.userId(), 0), Duration.ofDays(14));
+    assertThat(pair.accessToken()).isNotBlank();
   }
 
   @Test
   void registerRejectsTakenUsername() {
-    when(userRepository.existsByUsername("bob")).thenReturn(true);
-
-    assertThatThrownBy(() -> authService.register(new RegisterRequest("bob", "bob@example.com", "password123")))
-        .isInstanceOf(UsernameTakenException.class);
-    verify(userRepository, never()).saveAndFlush(any());
+    when(users.existsByUsername("bob")).thenReturn(true);
+    assertThatThrownBy(() -> auth.register(registration)).isInstanceOf(UsernameTakenException.class);
+    verify(users, never()).create(any());
   }
 
   @Test
-  void registerRejectsTakenEmailRegardlessOfCase() {
-    when(userRepository.existsByEncryptedEmail(encrypter.encrypt("bob@example.com"))).thenReturn(true);
-
-    assertThatThrownBy(() -> authService.register(new RegisterRequest("bob", "BOB@example.com", "password123")))
-        .isInstanceOf(EmailTakenException.class);
-    verify(userRepository, never()).saveAndFlush(any());
+  void sr12TakenEmailRegardlessOfCaseNotifiesOwnerButCannotAuthenticate() {
+    start();
+    when(users.existsByEncryptedEmail(user.encryptedEmail())).thenReturn(true);
+    var challenge = auth.register(registration);
+    var data = pending();
+    when(codes.get(challenge.challengeId())).thenReturn(Optional.of(data));
+    var letter = otp.resolve(challenge.challengeId()).orElseThrow();
+    assertThat(letter.email()).isEqualTo("bob@example.com");
+    assertThat(letter.code()).isNull();
+    assertThatThrownBy(() -> auth.verify(new VerifyRequest(challenge.challengeId(), "123456")))
+        .isInstanceOf(InvalidCodeException.class);
+    verify(users, never()).create(any());
+    verifyNoInteractions(tokens);
   }
 
   @Test
-  void loginIssuesTokensForCorrectPassword() {
-    User user = userWithId("bob", "bcrypt-hash");
-    when(userRepository.findByUsername("bob")).thenReturn(Optional.of(user));
-    when(passwordHasher.matches("password123", "bcrypt-hash")).thenReturn(true);
-
-    TokenPair tokens = authService.login(new LoginRequest("bob", "password123"));
-
-    RefreshTokenClaims claims = jwtService.parseRefreshToken(tokens.refreshToken());
-    assertThat(claims.userId()).isEqualTo(user.getId());
-    verify(refreshTokenStore).save(claims.tokenId(), user.getId(), Duration.ofDays(14));
+  void sr11LoginIssuesTokensOnlyAfterCode() {
+    start();
+    when(users.findByUsername("bob")).thenReturn(Optional.of(user));
+    when(passwords.matches(PASSWORD, user.passwordHash())).thenReturn(true);
+    var challenge = auth.login(new LoginRequest("bob", PASSWORD));
+    verifyNoInteractions(tokens);
+    accept(challenge.challengeId(), pending());
+    when(users.findById(user.id())).thenReturn(Optional.of(user));
+    var pair = auth.verify(new VerifyRequest(challenge.challengeId(), "123456"));
+    var claims = jwtService.parseRefreshToken(pair.refreshToken());
+    assertThat(claims.userId()).isEqualTo(user.id());
+    verify(tokens).save(claims.tokenId(), session, Duration.ofDays(14));
   }
 
   @Test
   void loginRejectsWrongPassword() {
-    when(userRepository.findByUsername("bob")).thenReturn(Optional.of(userWithId("bob", "bcrypt-hash")));
-    when(passwordHasher.matches("wrong", "bcrypt-hash")).thenReturn(false);
-
-    assertThatThrownBy(() -> authService.login(new LoginRequest("bob", "wrong")))
+    when(users.findByUsername("bob")).thenReturn(Optional.of(user));
+    assertThatThrownBy(() -> auth.login(new LoginRequest("bob", "wrong")))
         .isInstanceOf(InvalidCredentialsException.class);
   }
 
   @Test
   void loginRejectsUnknownUserWithSameError() {
-    when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
-
-    assertThatThrownBy(() -> authService.login(new LoginRequest("ghost", "password123")))
+    when(users.findByUsername("ghost")).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> auth.login(new LoginRequest("ghost", PASSWORD)))
         .isInstanceOf(InvalidCredentialsException.class);
   }
 
   @Test
+  void sr14PublishedFailureCancelsPendingAttempt() {
+    start();
+    doThrow(new IllegalStateException()).when(sender).publish(any(), any());
+    assertThatThrownBy(() -> auth.register(registration)).isInstanceOf(IllegalStateException.class);
+    verify(codes).cancel(any());
+    verifyNoInteractions(tokens);
+  }
+
+  private RefreshTokenRequest request() {
+    return new RefreshTokenRequest(jwtService.generateRefreshToken(subject, "old-id"));
+  }
+
+  @Test
   void refreshConsumesOldTokenAndIssuesNewPair() {
-    User user = userWithId("bob", "bcrypt-hash");
-    String oldToken = jwtService.generateRefreshToken(new UserDetails(user.getId(), "bob"), "old-id");
-    when(refreshTokenStore.consume("old-id")).thenReturn(true);
-    when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
-
-    TokenPair tokens = authService.refresh(new RefreshTokenRequest(oldToken));
-
-    String newTokenId = jwtService.parseRefreshToken(tokens.refreshToken()).tokenId();
-    assertThat(newTokenId).isNotEqualTo("old-id");
-    verify(refreshTokenStore).save(newTokenId, user.getId(), Duration.ofDays(14));
+    when(tokens.consume("old-id")).thenReturn(Optional.of(session));
+    when(users.findById(user.id())).thenReturn(Optional.of(user));
+    var pair = sessions.refresh(request());
+    var claims = jwtService.parseRefreshToken(pair.refreshToken());
+    assertThat(claims.tokenId()).isNotEqualTo("old-id");
+    verify(tokens).save(claims.tokenId(), session, Duration.ofDays(14));
   }
 
   @Test
   void refreshRejectsAlreadyUsedToken() {
-    String usedToken = jwtService.generateRefreshToken(new UserDetails(UUID.randomUUID(), "bob"), "used-id");
-    when(refreshTokenStore.consume("used-id")).thenReturn(false);
-
-    assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest(usedToken)))
-        .isInstanceOf(InvalidRefreshTokenException.class);
-    verify(refreshTokenStore, never()).save(anyString(), any(), any());
+    when(tokens.consume("old-id")).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> sessions.refresh(request())).isInstanceOf(InvalidRefreshTokenException.class);
+    verify(tokens, never()).save(anyString(), any(), any());
   }
 
   @Test
   void refreshRejectsTokenOfDeletedUser() {
-    UUID deletedUserId = UUID.randomUUID();
-    String token = jwtService.generateRefreshToken(new UserDetails(deletedUserId, "bob"), "token-id");
-    when(refreshTokenStore.consume("token-id")).thenReturn(true);
-    when(userRepository.findById(deletedUserId)).thenReturn(Optional.empty());
-
-    assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest(token)))
-        .isInstanceOf(InvalidRefreshTokenException.class);
+    when(tokens.consume("old-id")).thenReturn(Optional.of(session));
+    when(users.findById(user.id())).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> sessions.refresh(request())).isInstanceOf(InvalidRefreshTokenException.class);
   }
 
   @Test
   void logoutConsumesRefreshToken() {
-    String token = jwtService.generateRefreshToken(new UserDetails(UUID.randomUUID(), "bob"), "token-id");
-
-    authService.logout(new RefreshTokenRequest(token));
-
-    verify(refreshTokenStore).consume(eq("token-id"));
+    sessions.logout(request());
+    verify(tokens).consume("old-id");
   }
 
   @Test
   void logoutWithInvalidTokenSucceedsSilently() {
-    assertThatCode(() -> authService.logout(new RefreshTokenRequest("not-a-jwt"))).doesNotThrowAnyException();
-    verify(refreshTokenStore, never()).consume(anyString());
+    assertThatCode(() -> sessions.logout(new RefreshTokenRequest("not-a-jwt"))).doesNotThrowAnyException();
+    verify(tokens, never()).consume(anyString());
   }
 }

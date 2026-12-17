@@ -1,10 +1,16 @@
 package vedu.auth.application.ports;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface RefreshTokenStore {
-  void save(String tokenId, UUID userId, Duration ttl);
+  record Session(UUID userId, long credentialVersion) {}
 
-  boolean consume(String tokenId);
+  void save(String tokenId, Session session, Duration ttl);
+  Optional<Session> find(String tokenId);
+  Map<String, Session> findAll(List<String> sessionIds);
+  Optional<Session> consume(String tokenId);
 }

@@ -1,31 +1,49 @@
 package vedu.auth.infrastructure.errors;
 
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import vedu.auth.domain.errors.EmailTakenException;
-import vedu.auth.domain.errors.InvalidCredentialsException;
-import vedu.auth.domain.errors.InvalidRefreshTokenException;
-import vedu.auth.domain.errors.UsernameTakenException;
+import vedu.auth.domain.errors.*;
 import vedu.auth.infrastructure.http.AuthController;
+import vedu.shared.broker.api.BrokerPublishException;
+import vedu.web.ApiError;
 
 @RestControllerAdvice(assignableTypes = AuthController.class)
 public class AuthExceptionHandler {
-  @ExceptionHandler({ UsernameTakenException.class, EmailTakenException.class })
-  public ProblemDetail handleTaken(RuntimeException e) {
-    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+  @ExceptionHandler(UsernameTakenException.class)
+  public ResponseEntity<ApiError> taken() {
+    return ResponseEntity.status(409).body(new ApiError("USERNAME_TAKEN"));
   }
 
   @ExceptionHandler(DataIntegrityViolationException.class)
-  public ProblemDetail handleConcurrentRegistration() {
-    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Username or email is already taken");
+  public ResponseEntity<ApiError> concurrentRegistration() {
+    return ResponseEntity.status(409).body(new ApiError("REGISTRATION_CONFLICT"));
   }
 
-  @ExceptionHandler({ InvalidCredentialsException.class, InvalidRefreshTokenException.class })
-  public ProblemDetail handleUnauthorized(RuntimeException e) {
-    return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, e.getMessage());
+  @ExceptionHandler(InvalidCredentialsException.class)
+  public ResponseEntity<ApiError> credentials() {
+    return ResponseEntity.status(401).body(new ApiError("INVALID_CREDENTIALS"));
+  }
+
+  @ExceptionHandler(InvalidRefreshTokenException.class)
+  public ResponseEntity<ApiError> refresh() {
+    return ResponseEntity.status(401).body(new ApiError("INVALID_REFRESH_TOKEN"));
+  }
+
+  @ExceptionHandler(InvalidCodeException.class)
+  public ResponseEntity<ApiError> code() {
+    return ResponseEntity.status(400).body(new ApiError("INVALID_CODE"));
+  }
+
+  @ExceptionHandler(RateLimitedException.class)
+  public ResponseEntity<ApiError> rate() {
+    return ResponseEntity.status(429).body(new ApiError("RATE_LIMITED"));
+  }
+
+  @ExceptionHandler(BrokerPublishException.class)
+  public ResponseEntity<ApiError> unavailable() {
+    return ResponseEntity.status(503).body(new ApiError("UNAVAILABLE"));
   }
 }

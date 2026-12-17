@@ -31,13 +31,14 @@ Work on task branches and use a merge request for changes targeting `main`. Repo
 | Path | What | Notes |
 |---|---|---|
 | `backend/` | Gradle multi-module, Java 25, Spring Boot 4.1 | `settings.gradle.kts`, wrapper `./gradlew` |
-| `backend/api/` | REST API (`vedu-api`, :8080) | Postgres (JPA + Flyway), Redis (OTP, refresh tokens), publishes to RabbitMQ via `shared` |
-| `backend/worker/` | Async consumer (`vedu-worker`) | Redis + RabbitMQ only; package `notifications`; no JWT/crypto secrets |
-| `backend/shared/` | Library used by api and worker | `vedu.shared.broker`: `BrokerClient`, message contract (`BrokerMessage`, `SendEmailMessage`), RabbitMQ topology; no business logic, not a Boot app |
+| `backend/api/` | Spring MVC API | REST, GraphQL, SSE. PostgreSQL through JDBC + Flyway, Redis challenges and sessions, RabbitMQ publisher, private MinIO objects |
+| `backend/worker/` | Spring Boot consumer | `vedu.notifications` gets jobs from RabbitMQ, resolves letters through the private API, then sends via SMTP. No DB, JWT or email encryption keys |
+| `backend/shared/` | Library used by API and worker | `vedu.shared.broker` holds message contracts and RabbitMQ topology. Keep business logic out |
+| `.gitlab-ci.yml` | Build and security checks | Test services, Semgrep, Trivy and Gitleaks. See `docs/BACKEND_CHECKS.md` |
 | `frontend/` | React + TypeScript + Vite | `npm` scripts in `package.json` |
-| `docker-compose.yml` | api, worker, postgres 17, redis 8, rabbitmq 4 | networks: `vedu_network` (public), `vedu_internal` (internal-only) |
-| `.env` / `.env.example` | runtime config | never commit `.env`; add new keys to `.env.example` |
-| `docs/` | `ARCHITECTURE.md`, `SECURITY_REQUIREMENTS.md`, `THREAT_MODEL.md`, `USE_CASES.md`, `DESIGN_DECISIONS.md` | PROJECT.md at root is the product passport |
+| `docker-compose.yml` | TLS proxy, API, worker, PostgreSQL, Redis, RabbitMQ, MinIO | `docker-compose.dev.yml` adds Mailpit and enables API docs |
+| `.env.example` | Runtime variable names | Never commit credentials. Generate disposable local keys with `sh deploy/init-dev.sh` as described in `docs/DELIVERY.md` |
+| `docs/` | Product and implementation | `USE_CASES.md`, `SECURITY_REQUIREMENTS.md`, `THREAT_MODEL.md`, `DESIGN_DECISIONS.md`, `ARCHITECTURE.md`, `BACKEND_API.md`, `DELIVERY.md`. PROJECT.md at root is the product passport |
 | `.agents/skills/` | Codex workflows invoked with `$skill-name` | §9 |
 | `.codex/` | project hooks and GitLab helpers | §9 |
 | `AI_USAGE.md` | log of substantive AI use | assignment requirement, rules §10 |
@@ -52,7 +53,7 @@ Work on task branches and use a merge request for changes targeting `main`. Repo
 
 **Modular monolith, Clean Architecture per module.** Dependencies point inward: `infrastructure → application → domain`.
 ```
-backend/api/src/main/java/vedu/<module>/        # auth, user, (team, task, ...)
+backend/api/src/main/java/vedu/<module>/        # auth, user, teams, tasks
 ├── domain/             # entities, value objects, domain errors; NO Spring/JPA/Redis/HTTP imports
 │   └── errors/
 ├── application/        # use-cases
@@ -67,7 +68,7 @@ backend/api/src/main/java/vedu/<module>/        # auth, user, (team, task, ...)
 backend/shared/          # separate Gradle module, tech used by api and worker (broker/api + broker/internal)
 ```
 - **DDD.** Business rules live in domain/application, never in controllers or SQL. Infrastructure implements ports; domain never imports Spring, JPA, Redis, AMQP, Jackson.
-- **Clean Architecture.** No framework/DB/broker type in application or domain signatures. Cross boundaries via ports + plain types. JPA entities are persistence models; map to domain types in the adapter.
+- **Clean Architecture.** No framework/DB/broker type in application or domain signatures. Cross boundaries via ports + plain types. Map JDBC rows to application or domain types in the persistence adapter.
 - **SOLID.** Small client-specific ports (several narrow over one fat); inject via constructor; extend by adding implementations.
 - **GRASP.** Controllers stay thin; services coordinate; logic sits with the type that owns the data.
 - **DRY / Clean Code.** One source of truth per concept; self-explanatory names, early returns, no dead code, no premature abstraction; fail closed on security paths; make illegal states unrepresentable.
@@ -83,7 +84,7 @@ Use Red → Green → Refactor for behavior changes and bug fixes.
 3. Bug fix = reproduction test first (must fail on old code), then fix.
 - Every new/changed behavior needs ≥1 happy-path test and ≥1 primary-failure test (invalid input, forbidden role, illegal transition, downstream error). One-line pass-throughs exempt.
 - **Transition rules:** table-driven test over the full role × from-status × to-status matrix (`docs/USE_CASES.md` §4.1.2). A new status or role means the matrix test changes first.
-- Layering of tests: domain = plain JUnit (no Spring); application = JUnit + Mockito over ports; infrastructure = `@WebMvcTest` / slice tests; Testcontainers/integration only where an adapter's real behavior matters (JPA, Flyway, Redis).
+- Layering of tests: domain = plain JUnit (no Spring); application = JUnit + Mockito over ports; infrastructure = `@WebMvcTest` / slice tests; Testcontainers/integration only where an adapter's real behavior matters (JDBC, Flyway, Redis, RabbitMQ, MinIO).
 - Security-relevant behavior (SR-01…SR-09) has a negative test per requirement; mention the SR id in the test name.
 - Never delete/disable/loosen a failing test to go green. Fix the cause.
 
@@ -92,7 +93,7 @@ Use Red → Green → Refactor for behavior changes and bug fixes.
 Tools are the source of truth, not reading code and guessing. Run, read output, then claim.
 - Backend: `cd backend && ./gradlew test` (all) · `./gradlew :api:test --tests '<FQCN>'` (targeted) · `./gradlew build`.
 - Frontend: `cd frontend && npm run lint && npm run build` (+ `npm test` once it exists).
-- Stack up: follow `PROJECT.md` §10. Use synthetic values in a disposable configuration when testing locally.
+- Stack up: follow `docs/DELIVERY.md`. The API tests require the isolated services and keys described in `docs/BACKEND_CHECKS.md`. Use synthetic values in a disposable configuration when testing locally.
 - Local gate = touched module only; widen if shared code (`shared/`, build files, compose) changed.
 - Never bypass a failing gate (`--no-verify`, `@Disabled`, `@SuppressWarnings` to hide a real issue). Diagnose the cause; if the gate is wrong, say so in the MR.
 - Never fabricate results. Cannot run it → say so.

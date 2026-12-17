@@ -1,0 +1,89 @@
+server_tokens off;
+access_log off;
+error_log /dev/stderr crit;
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_certificate /etc/vedu-tls/cert.pem;
+ssl_certificate_key /etc/vedu-tls/key.pem;
+
+limit_conn_zone $binary_remote_addr zone=upload_clients:10m;
+limit_conn_zone $server_name zone=upload_site:1m;
+limit_req_zone $binary_remote_addr zone=upload_rate:10m rate=10r/s;
+
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 443 ssl;
+    server_name ${API_HOST};
+    client_max_body_size 256k;
+    client_body_timeout 15s;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+
+    location ~ ^/(api/|swagger-ui[./]|v3/api-docs([./]|$)) {
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Port $server_port;
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header X-Forwarded-Ssl "";
+        proxy_set_header X-Worker-Key "";
+        proxy_set_header Connection "";
+        proxy_http_version 1.1;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 100s;
+        proxy_buffering off;
+        proxy_ssl_verify on;
+        proxy_ssl_server_name on;
+        proxy_ssl_name api;
+        proxy_ssl_trusted_certificate /etc/vedu-internal/ca.pem;
+        proxy_pass https://api:8080;
+    }
+    location / { return 404; }
+}
+
+server {
+    listen 443 ssl;
+    server_name ${UPLOAD_HOST};
+    client_max_body_size 8m;
+    client_body_timeout 20s;
+    limit_conn upload_clients 4;
+    limit_conn upload_site 64;
+    limit_req zone=upload_rate burst=12 nodelay;
+    limit_req_status 429;
+    limit_conn_status 429;
+
+    location ~ "^/vedu/[a-f0-9-]{36}$" {
+        add_header Access-Control-Allow-Origin "${WEB_ORIGIN}" always;
+        add_header Access-Control-Allow-Methods "PUT, OPTIONS" always;
+        add_header Access-Control-Allow-Headers "content-type,x-amz-checksum-sha256" always;
+        add_header Access-Control-Expose-Headers "ETag" always;
+        add_header Cache-Control no-store always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        if ($request_method = OPTIONS) { return 204; }
+        if ($request_method != PUT) { return 405; }
+        if ($http_content_length = "") { return 411; }
+        if ($http_x_amz_checksum_sha256 = "") { return 400; }
+        if ($arg_partNumber = "") { return 400; }
+        if ($arg_uploadId = "") { return 400; }
+        if ($args !~ "X-Amz-Signature=") { return 403; }
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_pass_request_headers off;
+        proxy_set_header Host $http_host;
+        proxy_set_header Content-Length $http_content_length;
+        proxy_set_header x-amz-checksum-sha256 $http_x_amz_checksum_sha256;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 3s;
+        proxy_send_timeout 30s;
+        proxy_read_timeout 30s;
+        proxy_pass http://minio:9000;
+    }
+    location / { return 404; }
+}

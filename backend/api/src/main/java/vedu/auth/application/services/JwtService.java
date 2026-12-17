@@ -1,15 +1,8 @@
 package vedu.auth.application.services;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.JwtException;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.io.Decoders;
-import io.jsonwebtoken.security.Keys;
-
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Date;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
 
 import javax.crypto.SecretKey;
@@ -17,71 +10,71 @@ import javax.crypto.SecretKey;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.security.Keys;
+
+import vedu.auth.application.dto.AccessClaims;
 import vedu.auth.application.dto.RefreshTokenClaims;
+import vedu.auth.application.dto.SessionDetails;
 import vedu.auth.application.dto.UserDetails;
 import vedu.auth.domain.errors.InvalidRefreshTokenException;
 
 @Service
 public class JwtService {
-  private static final String TOKEN_TYPE_CLAIM = "type";
-  private static final String ACCESS_TOKEN_TYPE = "access";
-  private static final String REFRESH_TOKEN_TYPE = "refresh";
+  private final SecretKey key;
+  private final Duration accessTtl;
+  private final Duration refreshTtl;
 
-  @Value("${jwt.secret}")
-  private String secretKey;
-
-  @Value("${jwt.access-token.expiration}")
-  private long accessTokenExpiration;
-
-  @Value("${jwt.refresh-token.expiration}")
-  private long refreshTokenExpiration;
-
-  private SecretKey getSigningKey() {
-    return Keys.hmacShaKeyFor(Decoders.BASE64.decode(secretKey));
+  public JwtService(@Value("${jwt.secret}") String secretKey,
+                    @Value("${jwt.access-token.expiration}") long accessTokenExpiration,
+                    @Value("${jwt.refresh-token.expiration}") long refreshTokenExpiration) {
+    key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(secretKey));
+    accessTtl = Duration.ofMillis(accessTokenExpiration);
+    refreshTtl = Duration.ofMillis(refreshTokenExpiration);
   }
 
-  public String generateAccessToken(UserDetails userDetails) {
-    return generateToken(new HashMap<>(), userDetails, accessTokenExpiration, ACCESS_TOKEN_TYPE);
+  public String generateAccessToken(UserDetails user, String sessionId) {
+    return generateToken(user, sessionId, accessTtl, "access");
   }
 
-  public String generateRefreshToken(UserDetails userDetails, String tokenId) {
-    Map<String, Object> claims = new HashMap<>();
-    claims.put(Claims.ID, tokenId);
-    return generateToken(claims, userDetails, refreshTokenExpiration, REFRESH_TOKEN_TYPE);
+  public String generateRefreshToken(UserDetails user, String sessionId) {
+    return generateToken(user, sessionId, refreshTtl, "refresh");
   }
 
   public Duration getRefreshTokenTtl() {
-    return Duration.ofMillis(refreshTokenExpiration);
+    return refreshTtl;
   }
 
   public RefreshTokenClaims parseRefreshToken(String token) {
-    Claims claims;
-    try {
-      claims = Jwts.parser()
-          .verifyWith(getSigningKey())
-          .build()
-          .parseSignedClaims(token)
-          .getPayload();
-    } catch (JwtException | IllegalArgumentException _) {
-      throw new InvalidRefreshTokenException();
-    }
-
-    if (!REFRESH_TOKEN_TYPE.equals(claims.get(TOKEN_TYPE_CLAIM, String.class)) || claims.getId() == null) {
-      throw new InvalidRefreshTokenException();
-    }
+    var claims = parse(token, "refresh");
     return new RefreshTokenClaims(UUID.fromString(claims.getSubject()), claims.getId());
   }
 
-  private String generateToken(Map<String, Object> extraClaims, UserDetails userDetails, long expiration,
-      String tokenType) {
-    return Jwts.builder()
-        .claims(extraClaims)
-        .subject(userDetails.id().toString())
-        .claim("username", userDetails.username())
-        .claim(TOKEN_TYPE_CLAIM, tokenType)
-        .issuedAt(new Date(System.currentTimeMillis()))
-        .expiration(new Date(System.currentTimeMillis() + expiration))
-        .signWith(getSigningKey())
-        .compact();
+  public AccessClaims parseAccessToken(String token) {
+    var claims = parse(token, "access");
+    var details = new SessionDetails(claims.getId(), claims.getExpiration().toInstant());
+    return new AccessClaims(UUID.fromString(claims.getSubject()), details);
+  }
+
+  private Claims parse(String token, String type) {
+    try {
+      var claims = Jwts.parser().verifyWith(key).require("type", type).build().parseSignedClaims(token).getPayload();
+      if (claims.getId() == null || claims.getSubject() == null || claims.getExpiration() == null) {
+        throw new InvalidRefreshTokenException();
+      }
+      UUID.fromString(claims.getSubject());
+      return claims;
+    } catch (JwtException | IllegalArgumentException _) {
+      throw new InvalidRefreshTokenException();
+    }
+  }
+
+  private String generateToken(UserDetails user, String sessionId, Duration ttl, String type) {
+    Instant now = Instant.now();
+    return Jwts.builder().subject(user.id().toString()).id(sessionId).claim("type", type)
+        .issuedAt(Date.from(now)).expiration(Date.from(now.plus(ttl))).signWith(key).compact();
   }
 }

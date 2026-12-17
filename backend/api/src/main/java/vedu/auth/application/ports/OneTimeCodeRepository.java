@@ -1,11 +1,14 @@
 package vedu.auth.application.ports;
 
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 
+import vedu.auth.domain.OneTimeCode;
+
 public interface OneTimeCodeRepository {
-  public void save(String code, UUID userId, Duration ttl);
-
-  public boolean verify(String code, UUID userId);
-
+  boolean replace(UUID previous, UUID id, OneTimeCode attempt, Duration ttl, int remaining);
+  Optional<OneTimeCode> get(UUID id);
+  boolean attempt(UUID id, boolean matches);
+  void cancel(UUID id);
 }

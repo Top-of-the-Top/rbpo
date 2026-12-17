@@ -33,3 +33,6 @@ out/
 
 # Python tooling
 __pycache__/
+
+# Local development credentials and TLS material
+.local/

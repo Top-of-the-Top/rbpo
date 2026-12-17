@@ -1,0 +1,10 @@
+extend type TaskDetails {
+  attachments: [Attachment!]!
+}
+
+type Attachment {
+  id: ID!
+  uploaderId: ID!
+  name: String!
+  size: Int!
+}

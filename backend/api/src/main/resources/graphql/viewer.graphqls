@@ -1,0 +1,9 @@
+extend type Query { viewer: Viewer! }
+extend type Mutation { updateNotificationPreferences(enabled: Boolean!): Viewer! }
+
+type Viewer {
+  id: ID!
+  username: String!
+  displayName: String!
+  notificationsEnabled: Boolean!
+}
