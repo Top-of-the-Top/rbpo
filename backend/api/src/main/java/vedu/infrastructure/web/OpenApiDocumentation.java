@@ -1,4 +1,4 @@
-package vedu.web;
+package vedu.infrastructure.web;
 
 import java.util.List;
 import java.util.Set;

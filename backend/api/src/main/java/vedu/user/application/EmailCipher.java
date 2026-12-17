@@ -1,6 +1,6 @@
-package vedu.auth.application.ports;
+package vedu.user.application;
 
-public interface Encrypter {
+public interface EmailCipher {
   String encrypt(String value);
 
   String decrypt(String encryptedValue);

@@ -3,9 +3,11 @@ package vedu.user.infrastructure;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import vedu.user.application.RegistrationConflictException;
 import vedu.user.application.UserRepository;
 import vedu.user.domain.User;
 
@@ -40,12 +42,18 @@ class JdbcUsers implements UserRepository {
   }
 
   public void create(User user) {
-    db.sql("""
+    int created = db.sql("""
         INSERT INTO users (id, username, display_name, encrypted_email, password_hash, credential_version,
                            notifications_enabled, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, now(), now())
+        ON CONFLICT DO NOTHING
         """).params(user.id(), user.username(), user.displayName(), user.encryptedEmail(),
             user.passwordHash(), user.credentialVersion(), user.notificationsEnabled()).update();
+    if (created == 1) return;
+    if (existsByUsername(user.username()) || existsByEncryptedEmail(user.encryptedEmail())) {
+      throw new RegistrationConflictException();
+    }
+    throw new DuplicateKeyException("Unexpected account identifier conflict");
   }
 
   public boolean changePassword(UUID id, long expectedVersion, String passwordHash) {

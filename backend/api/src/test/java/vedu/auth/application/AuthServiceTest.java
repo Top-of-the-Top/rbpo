@@ -22,7 +22,9 @@ import vedu.auth.application.ports.RefreshTokenStore.Session;
 import vedu.auth.application.services.*;
 import vedu.auth.domain.OneTimeCode;
 import vedu.auth.domain.errors.*;
-import vedu.auth.infrastructure.crypto.SivEncrypter;
+import vedu.auth.infrastructure.crypto.JwtSessionTokens;
+import vedu.user.application.EmailCipher;
+import vedu.user.infrastructure.crypto.AesGcmEmailCipher;
 import vedu.user.application.UserRepository;
 import vedu.user.application.UserService;
 import vedu.user.domain.User;
@@ -31,12 +33,12 @@ import vedu.user.domain.User;
 class AuthServiceTest {
   private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
   private static final String PASSWORD = "password123";
-  private final Encrypter encrypter = new SivEncrypter(KEY, KEY);
-  private final JwtService jwtService = JwtServiceTest.jwtService((byte) 1, 1_209_600_000L);
-  private final RegisterRequest registration = new RegisterRequest("bob", "Bob", "  Bob@Example.COM ", PASSWORD);
+  private final EmailCipher encrypter = new AesGcmEmailCipher(KEY, KEY);
+  private final JwtSessionTokens jwtService = new JwtSessionTokens(KEY, 900_000L, 1_209_600_000L);
+  private final Registration registration = new Registration("bob", "Bob", "  Bob@Example.COM ", PASSWORD);
   private final User user = new User(UUID.randomUUID(), "bob", "Bob", encrypter.encrypt("bob@example.com"),
       "bcrypt-hash", 0, true);
-  private final UserDetails subject = new UserDetails(user.id(), user.username());
+  private final UUID subject = user.id();
   private final Session session = new Session(user.id(), 0);
 
   @Mock UserRepository users;
@@ -89,7 +91,7 @@ class AuthServiceTest {
     when(users.findById(any())).thenAnswer(call -> Optional.of(new User(call.getArgument(0), "bob", "Bob",
         attempt.encryptedEmail(), attempt.passwordHash(), 0, true)));
 
-    var pair = auth.verify(new VerifyRequest(challenge.challengeId(), "123456"));
+    var pair = auth.verify(challenge.challengeId(), "123456");
     verify(users).create(saved.capture());
     assertThat(saved.getValue().username()).isEqualTo("bob");
     assertThat(saved.getValue().encryptedEmail()).isEqualTo(user.encryptedEmail());
@@ -117,7 +119,7 @@ class AuthServiceTest {
     var letter = otp.resolve(challenge.challengeId()).orElseThrow();
     assertThat(letter.email()).isEqualTo("bob@example.com");
     assertThat(letter.code()).isNull();
-    assertThatThrownBy(() -> auth.verify(new VerifyRequest(challenge.challengeId(), "123456")))
+    assertThatThrownBy(() -> auth.verify(challenge.challengeId(), "123456"))
         .isInstanceOf(InvalidCodeException.class);
     verify(users, never()).create(any());
     verifyNoInteractions(tokens);
@@ -128,11 +130,11 @@ class AuthServiceTest {
     start();
     when(users.findByUsername("bob")).thenReturn(Optional.of(user));
     when(passwords.matches(PASSWORD, user.passwordHash())).thenReturn(true);
-    var challenge = auth.login(new LoginRequest("bob", PASSWORD));
+    var challenge = auth.login("bob", PASSWORD);
     verifyNoInteractions(tokens);
     accept(challenge.challengeId(), pending());
     when(users.findById(user.id())).thenReturn(Optional.of(user));
-    var pair = auth.verify(new VerifyRequest(challenge.challengeId(), "123456"));
+    var pair = auth.verify(challenge.challengeId(), "123456");
     var claims = jwtService.parseRefreshToken(pair.refreshToken());
     assertThat(claims.userId()).isEqualTo(user.id());
     verify(tokens).save(claims.tokenId(), session, Duration.ofDays(14));
@@ -141,15 +143,25 @@ class AuthServiceTest {
   @Test
   void loginRejectsWrongPassword() {
     when(users.findByUsername("bob")).thenReturn(Optional.of(user));
-    assertThatThrownBy(() -> auth.login(new LoginRequest("bob", "wrong")))
+    assertThatThrownBy(() -> auth.login("bob", "wrong"))
         .isInstanceOf(InvalidCredentialsException.class);
   }
 
   @Test
   void loginRejectsUnknownUserWithSameError() {
     when(users.findByUsername("ghost")).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> auth.login(new LoginRequest("ghost", PASSWORD)))
+    assertThatThrownBy(() -> auth.login("ghost", PASSWORD))
         .isInstanceOf(InvalidCredentialsException.class);
+  }
+
+  @Test
+  void sr14LostResendRaceMustNotPublishASecondMessage() {
+    var previous = UUID.randomUUID();
+    var pending = OneTimeCode.registration("bob", user.encryptedEmail(), "Bob", user.passwordHash());
+    when(codes.get(previous)).thenReturn(Optional.of(pending));
+    when(codes.replace(eq(previous), any(), eq(pending), any(), anyInt())).thenReturn(false);
+    assertThatThrownBy(() -> otp.resend(previous)).isInstanceOf(InvalidCodeException.class);
+    verifyNoInteractions(sender);
   }
 
   @Test
@@ -161,8 +173,8 @@ class AuthServiceTest {
     verifyNoInteractions(tokens);
   }
 
-  private RefreshTokenRequest request() {
-    return new RefreshTokenRequest(jwtService.generateRefreshToken(subject, "old-id"));
+  private String request() {
+    return jwtService.generateRefreshToken(subject, "old-id");
   }
 
   @Test
@@ -197,7 +209,7 @@ class AuthServiceTest {
 
   @Test
   void logoutWithInvalidTokenSucceedsSilently() {
-    assertThatCode(() -> sessions.logout(new RefreshTokenRequest("not-a-jwt"))).doesNotThrowAnyException();
+    assertThatCode(() -> sessions.logout("not-a-jwt")).doesNotThrowAnyException();
     verify(tokens, never()).consume(anyString());
   }
 }

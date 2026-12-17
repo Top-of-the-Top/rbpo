@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import software.amazon.awssdk.core.exception.SdkException;
 import vedu.tasks.domain.attachments.UploadFailure;
-import vedu.web.ApiError;
+import vedu.infrastructure.web.ApiError;
 
 @Order(0)
 @RestControllerAdvice(assignableTypes = AttachmentController.class)

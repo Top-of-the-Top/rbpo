@@ -1,4 +1,4 @@
-package vedu.auth.infrastructure.crypto;
+package vedu.user.infrastructure.crypto;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -8,10 +8,7 @@ import java.util.Base64;
 
 import org.junit.jupiter.api.Test;
 
-import vedu.auth.application.errors.DecryptionException;
-import vedu.auth.application.errors.InvalidEncryptionKeyException;
-
-class SivEncrypterTest {
+class AesGcmEmailCipherTest {
   private static final String KEY = key(1);
   private static final String IV_KEY = key(2);
 
@@ -25,7 +22,7 @@ class SivEncrypterTest {
 
   @Test
   void decryptReturnsOriginalValue() {
-    SivEncrypter encrypter = new SivEncrypter(KEY, IV_KEY);
+    AesGcmEmailCipher encrypter = new AesGcmEmailCipher(KEY, IV_KEY);
 
     String encrypted = encrypter.encrypt("user@example.com");
 
@@ -35,14 +32,14 @@ class SivEncrypterTest {
 
   @Test
   void sameValueEncryptsIdentically() {
-    SivEncrypter encrypter = new SivEncrypter(KEY, IV_KEY);
+    AesGcmEmailCipher encrypter = new AesGcmEmailCipher(KEY, IV_KEY);
 
     assertThat(encrypter.encrypt("user@example.com")).isEqualTo(encrypter.encrypt("user@example.com"));
   }
 
   @Test
   void differentValuesUseDifferentIvs() {
-    SivEncrypter encrypter = new SivEncrypter(KEY, IV_KEY);
+    AesGcmEmailCipher encrypter = new AesGcmEmailCipher(KEY, IV_KEY);
 
     byte[] first = Base64.getDecoder().decode(encrypter.encrypt("alice@example.com"));
     byte[] second = Base64.getDecoder().decode(encrypter.encrypt("bob@example.com"));
@@ -52,15 +49,15 @@ class SivEncrypterTest {
 
   @Test
   void differentIvKeyGivesDifferentCiphertext() {
-    String first = new SivEncrypter(KEY, IV_KEY).encrypt("user@example.com");
-    String second = new SivEncrypter(KEY, key(3)).encrypt("user@example.com");
+    String first = new AesGcmEmailCipher(KEY, IV_KEY).encrypt("user@example.com");
+    String second = new AesGcmEmailCipher(KEY, key(3)).encrypt("user@example.com");
 
     assertThat(first).isNotEqualTo(second);
   }
 
   @Test
   void tamperedValueIsRejected() {
-    SivEncrypter encrypter = new SivEncrypter(KEY, IV_KEY);
+    AesGcmEmailCipher encrypter = new AesGcmEmailCipher(KEY, IV_KEY);
     byte[] data = Base64.getDecoder().decode(encrypter.encrypt("user@example.com"));
     data[data.length - 1] ^= 1;
 
@@ -70,15 +67,15 @@ class SivEncrypterTest {
 
   @Test
   void valueEncryptedWithAnotherKeyIsRejected() {
-    String encrypted = new SivEncrypter(KEY, IV_KEY).encrypt("user@example.com");
+    String encrypted = new AesGcmEmailCipher(KEY, IV_KEY).encrypt("user@example.com");
 
-    assertThatThrownBy(() -> new SivEncrypter(key(4), IV_KEY).decrypt(encrypted))
+    assertThatThrownBy(() -> new AesGcmEmailCipher(key(4), IV_KEY).decrypt(encrypted))
         .isInstanceOf(DecryptionException.class);
   }
 
   @Test
   void malformedValueIsRejected() {
-    SivEncrypter encrypter = new SivEncrypter(KEY, IV_KEY);
+    AesGcmEmailCipher encrypter = new AesGcmEmailCipher(KEY, IV_KEY);
 
     assertThatThrownBy(() -> encrypter.decrypt("not base64!")).isInstanceOf(DecryptionException.class);
     assertThatThrownBy(() -> encrypter.decrypt("AAAA")).isInstanceOf(DecryptionException.class);
@@ -88,17 +85,19 @@ class SivEncrypterTest {
   void keyOfWrongLengthIsRejected() {
     String shortKey = Base64.getEncoder().encodeToString(new byte[16]);
 
-    assertThatThrownBy(() -> new SivEncrypter(shortKey, IV_KEY))
+    assertThatThrownBy(() -> new AesGcmEmailCipher(shortKey, IV_KEY))
         .isInstanceOf(InvalidEncryptionKeyException.class);
-    assertThatThrownBy(() -> new SivEncrypter(KEY, shortKey))
+    assertThatThrownBy(() -> new AesGcmEmailCipher(KEY, shortKey))
         .isInstanceOf(InvalidEncryptionKeyException.class);
   }
 
   @Test
   void missingOrNonBase64KeyIsRejected() {
-    assertThatThrownBy(() -> new SivEncrypter(null, IV_KEY))
+    assertThatThrownBy(() -> new AesGcmEmailCipher(KEY, "  "))
         .isInstanceOf(InvalidEncryptionKeyException.class);
-    assertThatThrownBy(() -> new SivEncrypter(KEY, "not base64!"))
+    assertThatThrownBy(() -> new AesGcmEmailCipher(null, IV_KEY))
+        .isInstanceOf(InvalidEncryptionKeyException.class);
+    assertThatThrownBy(() -> new AesGcmEmailCipher(KEY, "not base64!"))
         .isInstanceOf(InvalidEncryptionKeyException.class);
   }
 }

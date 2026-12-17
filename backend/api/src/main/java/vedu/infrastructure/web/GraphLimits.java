@@ -1,4 +1,4 @@
-package vedu.web;
+package vedu.infrastructure.web;
 
 import graphql.analysis.MaxQueryComplexityInstrumentation;
 import graphql.analysis.MaxQueryDepthInstrumentation;

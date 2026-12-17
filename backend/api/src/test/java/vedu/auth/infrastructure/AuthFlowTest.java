@@ -30,7 +30,8 @@ import tools.jackson.databind.ObjectMapper;
 import vedu.auth.application.dto.TokenPair;
 import vedu.auth.application.ports.OtpDelivery;
 import vedu.auth.application.ports.RefreshTokenStore;
-import vedu.auth.application.services.JwtService;
+import vedu.auth.application.ports.SessionTokens;
+import vedu.user.application.UserService;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -40,7 +41,8 @@ class AuthFlowTest {
   @Autowired ObjectMapper mapper;
   @Autowired StringRedisTemplate redis;
   @Autowired JdbcTemplate db;
-  @Autowired JwtService jwt;
+  @Autowired SessionTokens jwt;
+  @Autowired UserService profiles;
   @Autowired RefreshTokenStore sessions;
   @Autowired RequestMappingHandlerMapping requestMappingHandlerMapping;
 
@@ -194,6 +196,80 @@ class AuthFlowTest {
   }
 
   @Test
+  void sr11AnotherAccountCannotConsumeAChangeCodeIntendedForTheOwner() throws Exception {
+    var owner = createUser().accessToken();
+    String other = "guest-" + UUID.randomUUID();
+    var registered = challenge(send("/api/auth/register", """
+        {"username":"%s","email":"%s@example.org","displayName":"Guest","password":"testing-password"}
+        """.formatted(other, other), null));
+    String guest = verify(registered, code(registered)).accessToken();
+    String path = "/api/auth/change-password";
+    UUID id = challenge(send(path, "{\"currentPassword\":\"testing-password\"}", owner));
+    String update = verification(id, code(id)).replace("}", ",\"newPassword\":\"replacement-password\"}");
+    assertThat(send(path + "/confirm", update, guest).statusCode()).isEqualTo(400);
+    assertThat(send(path + "/confirm", update, owner).statusCode()).isEqualTo(204);
+    assertThat(send("/api/user", null, guest).statusCode()).isEqualTo(200);
+    assertThat(send("/api/user", null, owner).statusCode()).isEqualTo(401);
+  }
+
+  @Test
+  void sr11ChangedCredentialsInvalidateOtherOutstandingRecoveryCodes() throws Exception {
+    createUser();
+    String recover = "{\"username\":\"" + username + "\"}";
+    UUID first = challenge(send("/api/auth/recover", recover, null));
+    UUID second = challenge(send("/api/auth/recover", recover, null));
+    String firstChange = verification(first, code(first)).replace("}", ",\"newPassword\":\"first-password\"}");
+    String secondChange = verification(second, code(second)).replace("}", ",\"newPassword\":\"other-password\"}");
+    assertThat(send("/api/auth/recover/set", firstChange, null).statusCode()).isEqualTo(204);
+    assertThat(send("/api/auth/recover/set", secondChange, null).statusCode()).isEqualTo(400);
+    assertThat(login(username, "other-password").statusCode()).isEqualTo(401);
+    assertThat(login(username, "first-password").statusCode()).isEqualTo(202);
+  }
+
+  @Test
+  void sr12ConfirmationDoesNotDiscloseWhichRegistrationFieldConflicts() throws Exception {
+    UUID sameEmail = register("new-" + username);
+    UUID sameUsername = challenge(send("/api/auth/register", """
+        {"username":"%s","email":"other-%s","displayName":"Guest","password":"testing-password"}
+        """.formatted(username, email), null));
+    createUser();
+    for (UUID id : java.util.List.of(sameEmail, sameUsername)) {
+      var conflict = send("/api/auth/verify", verification(id, code(id)), null);
+      assertThat(conflict.statusCode()).isEqualTo(409);
+      assertThat(conflict.body()).isEqualTo("{\"code\":\"REGISTRATION_CONFLICT\"}");
+    }
+  }
+
+  @Test
+  void onlyOneRegistrationCanClaimTheSameLoginAndEmail() throws Exception {
+    UUID first = register(username);
+    UUID second = register(username);
+    String left = verification(first, code(first));
+    String right = verification(second, code(second));
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var leftResponse = pool.submit(() -> send("/api/auth/verify", left, null));
+      var rightResponse = pool.submit(() -> send("/api/auth/verify", right, null));
+      var responses = java.util.List.of(leftResponse.get(), rightResponse.get());
+      assertThat(responses.stream().map(HttpResponse::statusCode)).containsExactlyInAnyOrder(200, 409);
+      var conflict = responses.stream().filter(r -> r.statusCode() == 409).findFirst().orElseThrow();
+      assertThat(conflict.body()).isEqualTo("{\"code\":\"REGISTRATION_CONFLICT\"}");
+    }
+    assertThat(db.queryForObject("SELECT count(*) FROM users WHERE username=?", Integer.class, username)).isOne();
+  }
+
+  @Test
+  void sr15AmbiguousAuthorizationIsRejectedRegardlessOfHeaderOrder() throws Exception {
+    var access = "Bearer " + createUser().accessToken();
+    for (var first : java.util.List.of(access, "Bearer invalid")) {
+      var req = request("/api/user").header("Authorization", first)
+          .header("Authorization", first.equals(access) ? "Bearer invalid" : access).build();
+      var response = client.send(req, HttpResponse.BodyHandlers.ofString());
+      assertThat(response.statusCode()).isEqualTo(401);
+      assertThat(response.body()).isEqualTo("{\"code\":\"UNAUTHORIZED\"}");
+    }
+  }
+
+  @Test
   void sr11AndSr23PrivateApisRequireBearer() throws Exception {
     assertThat(send("/api/graphql", "{\"query\":\"{ viewer { id } }\"}", null).statusCode()).isEqualTo(401);
     var error = send("/api/user", null, "garbage");
@@ -205,14 +281,18 @@ class AuthFlowTest {
   @Test
   void sr23ProfileAndPreferenceHaveEquivalentRestAndGraphqlRepresentations() throws Exception {
     String token = createUser().accessToken();
+    UUID userId = jwt.parseAccessToken(token).userId();
+    assertThat(profiles.notificationAddress(userId)).contains(email);
     assertThat(send("/api/user", null, token).body()).contains(username).doesNotContain("email", "password");
     String query = "{\"query\":\"mutation { updateNotificationPreferences(enabled:false) { id notificationsEnabled } }\"}";
     assertThat(send("/api/graphql", query, token).body()).contains("\"notificationsEnabled\":false");
+    assertThat(profiles.notificationAddress(userId)).isEmpty();
     assertThat(send("/api/user", null, token).body()).contains("\"notificationsEnabled\":false");
     var req = request("/api/user/notifications").header("Authorization", "Bearer " + token)
         .header("Content-Type","application/json")
         .PUT(HttpRequest.BodyPublishers.ofString("{\"notificationsEnabled\":true}")).build();
     assertThat(client.send(req, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+    assertThat(profiles.notificationAddress(userId)).contains(email);
     var viewer = send("/api/graphql", "{\"query\":\"{viewer { username notificationsEnabled }}\"}", token);
     assertThat(viewer.body()).contains(username, "\"notificationsEnabled\":true");
     String aliases = IntStream.range(0, 12).mapToObj(i -> "a" + i + ":viewer{id}").collect(Collectors.joining(" "));

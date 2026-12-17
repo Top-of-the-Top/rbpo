@@ -1,4 +1,4 @@
-package vedu.auth.application.errors;
+package vedu.user.infrastructure.crypto;
 
 public class DecryptionException extends EncryptionException {
   public DecryptionException(String message) {

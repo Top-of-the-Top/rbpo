@@ -1,4 +1,4 @@
-package vedu.auth.infrastructure.crypto;
+package vedu.user.infrastructure.crypto;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -14,13 +14,10 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import vedu.auth.application.errors.DecryptionException;
-import vedu.auth.application.errors.EncryptionException;
-import vedu.auth.application.errors.InvalidEncryptionKeyException;
-import vedu.auth.application.ports.Encrypter;
+import vedu.user.application.EmailCipher;
 
 @Component
-public class SivEncrypter implements Encrypter {
+public class AesGcmEmailCipher implements EmailCipher {
   private static final String CIPHER_TRANSFORMATION = "AES/GCM/NoPadding";
   private static final String CIPHER_KEY_ALGORITHM = "AES";
   private static final String IV_MAC_ALGORITHM = "HmacSHA256";
@@ -31,7 +28,7 @@ public class SivEncrypter implements Encrypter {
   private final SecretKeySpec key;
   private final SecretKeySpec ivKey;
 
-  public SivEncrypter(
+  public AesGcmEmailCipher(
       @Value("${crypto.email.encryption-key}") String base64Key,
       @Value("${crypto.email.iv-key}") String base64IvKey) {
     this.key = new SecretKeySpec(decodeKey("Encryption key", base64Key), CIPHER_KEY_ALGORITHM);

@@ -1,4 +1,4 @@
-package vedu.auth.application.dto;
+package vedu.auth.infrastructure.http.requests;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;

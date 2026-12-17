@@ -11,7 +11,7 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import vedu.auth.application.ports.RateLimiter;
-import vedu.auth.domain.errors.RateLimitedException;
+import vedu.auth.application.errors.RateLimitedException;
 
 @Component
 class RedisRateLimiter implements RateLimiter {

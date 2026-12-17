@@ -14,6 +14,14 @@ public record OneTimeCode(Purpose purpose, String username, String encryptedEmai
     return new OneTimeCode(purpose, username, email, id, version, null, null);
   }
 
+  public boolean canIssueSession() {
+    return purpose == Purpose.REGISTER || purpose == Purpose.LOGIN;
+  }
+
+  public boolean canSetPassword(UUID actor) {
+    return actor == null ? purpose == Purpose.RECOVER : purpose == Purpose.CHANGE && actor.equals(userId);
+  }
+
   @Override
   public String toString() {
     return "OneTimeCode[purpose=" + purpose + "]";

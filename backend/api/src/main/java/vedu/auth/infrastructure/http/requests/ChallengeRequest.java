@@ -1,4 +1,4 @@
-package vedu.auth.application.dto;
+package vedu.auth.infrastructure.http.requests;
 
 import java.util.UUID;
 import jakarta.validation.constraints.NotNull;

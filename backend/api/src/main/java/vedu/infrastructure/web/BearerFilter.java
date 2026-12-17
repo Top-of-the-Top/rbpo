@@ -1,4 +1,4 @@
-package vedu.web;
+package vedu.infrastructure.web;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,7 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import vedu.auth.application.ports.RateLimiter;
 import vedu.auth.application.services.SessionService;
-import vedu.auth.domain.errors.RateLimitedException;
+import vedu.auth.application.errors.RateLimitedException;
 
 final class BearerFilter extends OncePerRequestFilter {
   private static final long MAX_BODY = 256 * 1024;
@@ -51,7 +51,7 @@ final class BearerFilter extends OncePerRequestFilter {
     }
     try {
       if (internal) {
-        String key = request.getHeader("X-Worker-Key");
+        String key = singleHeader(request, "X-Worker-Key");
         if (key == null || !MessageDigest.isEqual(workerKey, key.getBytes(StandardCharsets.UTF_8))) {
           error(response, 401, "UNAUTHORIZED");
           return;
@@ -61,7 +61,7 @@ final class BearerFilter extends OncePerRequestFilter {
         String ip = request.getHeader("X-Real-IP");
         limits.acquire("ip", ip == null ? request.getRemoteAddr() : ip, 120, Duration.ofMinutes(1));
       } else {
-        String header = request.getHeader("Authorization");
+        String header = singleHeader(request, "Authorization");
         if (header != null && header.startsWith("Bearer ") && header.length() <= 2048) {
           sessions.authenticate(header.substring(7)).ifPresent(claims -> {
             String id = claims.userId().toString();
@@ -78,6 +78,13 @@ final class BearerFilter extends OncePerRequestFilter {
       return;
     }
     chain.doFilter(request, response);
+  }
+
+  private static String singleHeader(HttpServletRequest request, String name) {
+    var values = request.getHeaders(name);
+    if (!values.hasMoreElements()) return null;
+    var first = values.nextElement();
+    return values.hasMoreElements() ? null : first;
   }
 
   private static void authenticate(String subject, String role, Object details) {

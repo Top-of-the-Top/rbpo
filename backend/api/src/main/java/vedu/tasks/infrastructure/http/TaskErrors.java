@@ -4,7 +4,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import vedu.tasks.domain.TaskException;
-import vedu.web.ApiError;
+import vedu.infrastructure.web.ApiError;
 
 @RestControllerAdvice
 class TaskErrors {

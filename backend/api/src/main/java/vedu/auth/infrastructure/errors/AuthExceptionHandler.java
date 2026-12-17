@@ -1,14 +1,15 @@
 package vedu.auth.infrastructure.errors;
 
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import vedu.auth.application.errors.RateLimitedException;
 import vedu.auth.domain.errors.*;
 import vedu.auth.infrastructure.http.AuthController;
+import vedu.infrastructure.web.ApiError;
 import vedu.shared.broker.api.BrokerPublishException;
-import vedu.web.ApiError;
+import vedu.user.application.RegistrationConflictException;
 
 @RestControllerAdvice(assignableTypes = AuthController.class)
 public class AuthExceptionHandler {
@@ -17,7 +18,7 @@ public class AuthExceptionHandler {
     return ResponseEntity.status(409).body(new ApiError("USERNAME_TAKEN"));
   }
 
-  @ExceptionHandler(DataIntegrityViolationException.class)
+  @ExceptionHandler(RegistrationConflictException.class)
   public ResponseEntity<ApiError> concurrentRegistration() {
     return ResponseEntity.status(409).body(new ApiError("REGISTRATION_CONFLICT"));
   }

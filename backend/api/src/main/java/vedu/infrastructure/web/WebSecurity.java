@@ -1,4 +1,4 @@
-package vedu.web;
+package vedu.infrastructure.web;
 
 import static jakarta.servlet.DispatcherType.ASYNC;
 import static jakarta.servlet.DispatcherType.ERROR;

@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import vedu.tasks.application.attachments.Attachments;
 import vedu.tasks.application.attachments.Attachments.*;
 import vedu.tasks.application.attachments.Upload;
-import vedu.web.ApiError;
+import vedu.infrastructure.web.ApiError;
 
 @RestController
 @RequestMapping("/api/teams/{teamId}/tasks/{taskId}/attachments")

@@ -1,3 +1,3 @@
-package vedu.auth.domain.errors;
+package vedu.auth.application.errors;
 
 public class RateLimitedException extends RuntimeException {}

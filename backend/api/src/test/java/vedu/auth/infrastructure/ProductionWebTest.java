@@ -21,6 +21,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+    "security.worker-key=test-only-internal-request-header",
     "security.require-tls=true", "springdoc.api-docs.enabled=false", "springdoc.swagger-ui.enabled=false"
 })
 @ActiveProfiles("test")
@@ -56,6 +57,19 @@ class ProductionWebTest {
         .andExpect(status().isForbidden());
     web.perform(get("/v3/api-docs").secure(true)).andExpect(status().isUnauthorized());
     web.perform(get("/swagger-ui/index.html").secure(true)).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void sr15RejectsDuplicateWorkerIdentity() throws Exception {
+    web.perform(post("/internal/mail/otp/invalid").secure(true)
+        .header("X-Worker-Key", "test-only-internal-request-header", "second"))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void sr14ChunkedBodyCannotBypassTheSizeLimit() throws Exception {
+    web.perform(post("/api/graphql").secure(true).header("Transfer-Encoding", "chunked"))
+        .andExpect(status().is(413));
   }
 
   @Test

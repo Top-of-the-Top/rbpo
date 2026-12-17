@@ -6,12 +6,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-
-import org.springframework.stereotype.Service;
+import java.util.function.Predicate;
 
 import vedu.auth.application.dto.Challenge;
 import vedu.auth.application.ports.CodeGenerator;
-import vedu.auth.application.ports.Encrypter;
+import vedu.user.application.EmailCipher;
 import vedu.auth.application.ports.OneTimeCodeRepository;
 import vedu.auth.application.ports.OtpDelivery;
 import vedu.auth.application.ports.OtpSender;
@@ -20,7 +19,6 @@ import vedu.auth.domain.OneTimeCode;
 import vedu.auth.domain.OneTimeCode.Purpose;
 import vedu.auth.domain.errors.InvalidCodeException;
 
-@Service
 public class OtpService implements OtpDelivery {
   private static final Duration TTL = Duration.ofMinutes(5);
   private static final int MAX_ATTEMPTS = 5;
@@ -28,10 +26,10 @@ public class OtpService implements OtpDelivery {
   private final CodeGenerator generator;
   private final OtpSender sender;
   private final RateLimiter limits;
-  private final Encrypter encrypter;
+  private final EmailCipher encrypter;
 
   public OtpService(OneTimeCodeRepository codes, CodeGenerator generator, OtpSender sender,
-                    RateLimiter limits, Encrypter encrypter) {
+                    RateLimiter limits, EmailCipher encrypter) {
     this.codes = codes;
     this.generator = generator;
     this.sender = sender;
@@ -66,12 +64,11 @@ public class OtpService implements OtpDelivery {
     return new Challenge(id, expiresAt);
   }
 
-  OneTimeCode consume(UUID id, String code, Purpose... allowed) {
-    var pending = codes.get(id).orElseThrow(InvalidCodeException::new);
+  OneTimeCode consume(UUID id, String code, Predicate<OneTimeCode> intendedUse) {
+    var pending = codes.get(id).filter(intendedUse).orElseThrow(InvalidCodeException::new);
     boolean correct = MessageDigest.isEqual(generator.derive(id).getBytes(StandardCharsets.US_ASCII),
         code.getBytes(StandardCharsets.US_ASCII));
-    boolean accepted = correct && java.util.Arrays.asList(allowed).contains(pending.purpose());
-    if (!codes.attempt(id, accepted)) throw new InvalidCodeException();
+    if (!codes.attempt(id, correct)) throw new InvalidCodeException();
     return pending;
   }
 

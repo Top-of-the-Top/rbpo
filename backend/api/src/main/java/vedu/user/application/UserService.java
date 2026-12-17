@@ -3,12 +3,8 @@ package vedu.user.application;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.stereotype.Service;
-
-import vedu.auth.application.ports.Encrypter;
 import vedu.user.domain.User;
 
-@Service
 public class UserService {
   public record Profile(UUID id, String username, String displayName, boolean notificationsEnabled) {}
 
@@ -24,9 +20,9 @@ public class UserService {
   }
 
   private final UserRepository repository;
-  private final Encrypter encrypter;
+  private final EmailCipher encrypter;
 
-  public UserService(UserRepository repository, Encrypter encrypter) {
+  public UserService(UserRepository repository, EmailCipher encrypter) {
     this.repository = repository;
     this.encrypter = encrypter;
   }

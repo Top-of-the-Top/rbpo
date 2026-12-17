@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import vedu.auth.application.dto.SessionDetails;
 import vedu.teams.application.TeamService;
-import vedu.web.ApiError;
+import vedu.infrastructure.web.ApiError;
 
 @RestController
 @Tag(name = "Команды")
