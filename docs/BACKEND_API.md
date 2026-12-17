@@ -63,7 +63,7 @@
 
 ## GraphQL
 
-`POST /api/graphql` принимает JSON с полями `operationName`, `query` и `variables`. [Основная схема](../backend/api/src/main/resources/graphql/board.graphqls), [профиль](../backend/api/src/main/resources/graphql/viewer.graphqls) и [вложения](../backend/api/src/main/resources/graphql/attachments.graphqls) образуют единый контракт. Максимальная глубина — 12, сложность — 250, вес корневого поля — 25, вложенного — 1.
+`POST /api/graphql` принимает JSON с полями `operationName`, `query` и `variables`. [Основная схема](../backend/api/src/main/resources/graphql/board.graphqls), [профиль](../backend/api/src/main/resources/graphql/viewer.graphqls) и [вложения](../backend/api/src/main/resources/graphql/attachments.graphqls) образуют единый контракт. Максимальная глубина — 12, сложность — 250, вес каждого корневого поля и `TaskDetails.attachments` — 25, остальных полей — 1. Каждый псевдоним поля учитывается отдельно.
 
 | Сценарий | Запросы | Мутации |
 | --- | --- | --- |

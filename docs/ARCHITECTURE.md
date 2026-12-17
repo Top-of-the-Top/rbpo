@@ -7,7 +7,7 @@
 | Компонент | Ответственность | Реализация |
 | --- | --- | --- |
 | Nginx | Принимает HTTPS, направляет запросы и SSE в API по HTTPS, передаёт части файлов в MinIO. Внутренний маршрут почты закрыт. | [Входные маршруты](../deploy/nginx/default.conf.template) |
-| API | Один процесс Spring Boot MVC, REST и GraphQL вызывают сценарии одного модульного монолита. API проверяет сессию, роль и членство. | [Запуск](../backend/api/src/main/java/vedu/VeduApiApplication.java), [маршруты и доступ](../backend/api/src/main/java/vedu/web), [контракт](BACKEND_API.md) |
+| API | Один процесс Spring Boot MVC, REST и GraphQL вызывают сценарии одного модульного монолита. API проверяет сессию, роль и членство. | [Запуск](../backend/api/src/main/java/vedu/VeduApiApplication.java), [маршруты и доступ](../backend/api/src/main/java/vedu/infrastructure/web), [контракт](BACKEND_API.md) |
 | Worker | Получает из RabbitMQ идентификатор задания. Запрашивает письмо через внутренний API и передаёт его SMTP. | [Обработчик](../backend/worker/src/main/java/vedu/notifications/MailConsumer.java), [получение письма](../backend/api/src/main/java/vedu/tasks/infrastructure/notifications/MailboxController.java) |
 | Shared | Общая библиотека типов сообщений, конфигурации RabbitMQ и клиента публикации. | [Контракты](../backend/shared/src/main/java/vedu/shared/broker/api), [топология](../backend/shared/src/main/java/vedu/shared/broker/internal/BrokerConfig.java) |
 
@@ -22,7 +22,9 @@
 | `teams` | Состав команды, доступ к ней, авторизация подписок и уведомления об изменениях. | [Сервис](../backend/api/src/main/java/vedu/teams/application/TeamService.java), [SSE](../backend/api/src/main/java/vedu/teams/infrastructure/TeamEvents.java) |
 | `tasks` | Доска, список, карточка, переходы, история, повторение, подзадачи, комментарии, вложения и уведомление исполнителя. | [Домен](../backend/api/src/main/java/vedu/tasks/domain), [сценарии](../backend/api/src/main/java/vedu/tasks/application), [адаптеры](../backend/api/src/main/java/vedu/tasks/infrastructure) |
 
-Зависимости направлены внутрь каждого пакета по схеме `infrastructure → application → domain`. Прикладной слой объявляет порты. Транспорт, JDBC, Redis, SMTP и S3 подключаются в адаптерах. Доступ из другого модуля проходит через прикладной интерфейс. Соглашения по разработке хранятся в `AGENTS.md` репозитория.
+Зависимости направлены внутрь каждого пакета по схеме `infrastructure → application → domain`. Прикладной слой объявляет порты. Например, [AccountsConfiguration](../backend/api/src/main/java/vedu/infrastructure/AccountsConfiguration.java) связывает сценарии с адаптерами JWT и шифрования почты. Модуль задач использует [TeamMembership](../backend/api/src/main/java/vedu/teams/application/ports/TeamMembership.java) для проверки членства. Метод `asMember` удерживает блокировку членства до конца операции. Это защищает и открытие SSE от гонки с исключением пользователя.
+
+[ModuleBoundaryTest](../backend/api/src/test/java/vedu/architecture/ModuleBoundaryTest.java) разбирает импорты Java в API, worker и shared. Тест проверяет направление зависимостей между слоями, отсутствие циклов между бизнес-модулями и доступ к брокеру через `shared.broker.api`. Полные имена типов без `import`, рефлексия и межтабличные связи SQL требуют отдельного ревью.
 
 ## Данные и транзакции
 
@@ -36,8 +38,15 @@
 
 ## Проверки
 
-| Проверка | Где найти |
-| --- | --- |
-| Тесты Gradle и выгрузка OpenAPI | [Контрактный тест](../backend/api/src/test/java/vedu/auth/infrastructure/AuthFlowTest.java) сопоставляет HTTP-методы и маршруты Spring MVC с описанием Swagger. При запуске он сохраняет ответ в `backend/api/build/reports/openapi.json`. |
-| Сборка и анализаторы | [GitLab CI](../.gitlab-ci.yml), [параметры и результаты проверок](BACKEND_CHECKS.md) |
-| Сквозной сценарий и нагрузка | [Локальный стенд](DELIVERY.md#локальный-стенд), [замер](DELIVERY.md#локальный-замер) |
+Полная сборка требует JDK 25 и отдельных тестовых PostgreSQL, Redis, RabbitMQ и MinIO. Задайте адреса сервисов, учётные данные и одноразовые ключи по [примеру CI](../.gitlab-ci.yml). Для [интеграции с MinIO](../backend/api/src/test/java/vedu/tasks/infrastructure/attachments/MinioStoreTest.java) задайте `VEDU_MINIO_TEST=true`, `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`. Разрешайте создание бакета через `VEDU_MINIO_BOOTSTRAP=true` только в одноразовом хранилище.
+
+```sh
+cd backend
+./gradlew build coverageSummary --continue
+```
+
+[Gradle](../backend/build.gradle.kts) проверяет пороги JaCoCo отдельно для API, shared и worker. В каждом модуле требуется не менее 80% по строкам и по ветвям. Результаты доступны в `<модуль>/build/reports/jacoco/test/html/index.html` и `<модуль>/build/reports/jacoco/test/jacocoTestReport.xml`. Команда `coverageSummary` суммирует счётчики XML. Чтобы запустить только матрицу ролей, выполните `./gradlew :api:test --tests vedu.tasks.domain.TaskTest`.
+
+[AuthFlowTest](../backend/api/src/test/java/vedu/auth/infrastructure/AuthFlowTest.java) сверяет маршруты MVC с OpenAPI. Контракты сохраняются в `api/build/reports/openapi.json` и `api/build/reports/schema.graphqls`. [BoardHttpTest](../backend/api/src/test/java/vedu/tasks/infrastructure/BoardHttpTest.java) проверяет REST, GraphQL и SSE, [BoardScenarioTest](../backend/api/src/test/java/vedu/tasks/infrastructure/BoardScenarioTest.java) — права, конкурентную приёмку и число запросов к PostgreSQL.
+
+В [GitLab CI](../.gitlab-ci.yml) Semgrep проверяет Java-код, Trivy ищет уязвимости уровней HIGH и CRITICAL в собранных JAR, Gitleaks проверяет файлы рабочей копии без истории Git. Сквозной сценарий и замер нагрузки описаны в [DELIVERY.md](DELIVERY.md#локальный-стенд).

@@ -34,7 +34,7 @@ Work on task branches and use a merge request for changes targeting `main`. Repo
 | `backend/api/` | Spring MVC API | REST, GraphQL, SSE. PostgreSQL through JDBC + Flyway, Redis challenges and sessions, RabbitMQ publisher, private MinIO objects |
 | `backend/worker/` | Spring Boot consumer | `vedu.notifications` gets jobs from RabbitMQ, resolves letters through the private API, then sends via SMTP. No DB, JWT or email encryption keys |
 | `backend/shared/` | Library used by API and worker | `vedu.shared.broker` holds message contracts and RabbitMQ topology. Keep business logic out |
-| `.gitlab-ci.yml` | Build and security checks | Test services, Semgrep, Trivy and Gitleaks. See `docs/BACKEND_CHECKS.md` |
+| `.gitlab-ci.yml` | Build and security checks | Test services, Semgrep, Trivy and Gitleaks. See [checks](docs/ARCHITECTURE.md#проверки) |
 | `frontend/` | React + TypeScript + Vite | `npm` scripts in `package.json` |
 | `docker-compose.yml` | TLS proxy, API, worker, PostgreSQL, Redis, RabbitMQ, MinIO | `docker-compose.dev.yml` adds Mailpit and enables API docs |
 | `.env.example` | Runtime variable names | Never commit credentials. Generate disposable local keys with `sh deploy/init-dev.sh` as described in `docs/DELIVERY.md` |
@@ -93,7 +93,7 @@ Use Red → Green → Refactor for behavior changes and bug fixes.
 Tools are the source of truth, not reading code and guessing. Run, read output, then claim.
 - Backend: `cd backend && ./gradlew test` (all) · `./gradlew :api:test --tests '<FQCN>'` (targeted) · `./gradlew build`.
 - Frontend: `cd frontend && npm run lint && npm run build` (+ `npm test` once it exists).
-- Stack up: follow `docs/DELIVERY.md`. The API tests require the isolated services and keys described in `docs/BACKEND_CHECKS.md`. Use synthetic values in a disposable configuration when testing locally.
+- Stack up: follow `docs/DELIVERY.md`. The API tests require the isolated services and keys described in [checks](docs/ARCHITECTURE.md#проверки). Use synthetic values in a disposable configuration when testing locally.
 - Local gate = touched module only; widen if shared code (`shared/`, build files, compose) changed.
 - Never bypass a failing gate (`--no-verify`, `@Disabled`, `@SuppressWarnings` to hide a real issue). Diagnose the cause; if the gate is wrong, say so in the MR.
 - Never fabricate results. Cannot run it → say so.
