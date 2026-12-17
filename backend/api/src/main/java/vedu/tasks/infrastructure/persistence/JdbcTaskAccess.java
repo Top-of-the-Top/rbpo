@@ -5,16 +5,16 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import vedu.tasks.application.ports.TaskAccess;
-import vedu.teams.application.TeamService;
+import vedu.teams.application.ports.TeamMembership;
 import vedu.teams.application.ports.Changes;
 
 @Component
 class JdbcTaskAccess implements TaskAccess {
-  private final TeamService teams;
+  private final TeamMembership teams;
   private final Changes changes;
   private final JdbcTemplate db;
 
-  JdbcTaskAccess(TeamService teams, Changes changes, JdbcTemplate db) {
+  JdbcTaskAccess(TeamMembership teams, Changes changes, JdbcTemplate db) {
     this.teams = teams;
     this.changes = changes;
     this.db = db;

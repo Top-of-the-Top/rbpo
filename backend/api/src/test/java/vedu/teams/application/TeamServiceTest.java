@@ -44,11 +44,40 @@ class TeamServiceTest {
   }
 
   @Test
+  void sr22_teamCursorsRejectNonCanonicalAndNonUuidKeys() {
+    String scope = "teams:" + actor;
+    for (String value : List.of("1-2-3-4-5", "bad", "", "a\0b")) {
+      assertEquals("INVALID_INPUT", assertThrows(TeamException.class,
+          () -> service.teams(actor, 10, Page.encode(scope, value))).code());
+    }
+    verifyNoInteractions(store);
+    String next = Page.encode(scope, other.toString());
+    assertTrue(service.teams(actor, 10, next).nodes().isEmpty());
+    verify(store).teams(actor, 11, other);
+  }
+
+  @Test
+  void sr06_invalidNamesOrLoginsCannotChangeTeamMembership() {
+    for (String name : java.util.Arrays.asList(null, "  ", "x".repeat(101), "abc\0")) {
+      assertThrows(TeamException.class, () -> service.create(actor, name));
+    }
+    when(store.membership(actor, team, true)).thenReturn(Optional.of(Team.Role.CREATOR));
+    assertThrows(TeamException.class, () -> service.add(actor, team, null));
+    assertThrows(TeamException.class, () -> service.add(actor, team, "invalid login"));
+    assertEquals("USER_NOT_FOUND", assertThrows(TeamException.class, () -> service.add(actor, team, "guest")).code());
+    verify(store, never()).add(any(), any());
+    verifyNoInteractions(changes);
+    assertEquals("New team", service.create(actor, "  New team  ").name());
+  }
+
+  @Test
   void cursorsRespectScopeLimitsAndDuplicates() {
     String value = Page.encode("A", "α||β");
     assertEquals("α||β", Page.decode("A", value));
     assertThrows(TeamException.class, () -> Page.decode("B", value));
     assertThrows(TeamException.class, () -> Page.decode("A", "???"));
+    assertThrows(TeamException.class, () -> Page.decode("A", "x".repeat(2049)));
+    assertThrows(TeamException.class, () -> Page.decode("A", Page.encode("A", "ab") + "=="));
     assertThrows(TeamException.class, () -> Page.checkSize(51));
     assertThrows(TeamException.class, () -> Page.checkSize(0));
   }

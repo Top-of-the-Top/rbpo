@@ -21,6 +21,7 @@ import vedu.tasks.application.dto.Board.*;
 import vedu.tasks.domain.TaskException;
 import vedu.teams.application.TeamException;
 import vedu.teams.application.TeamService;
+import vedu.teams.application.dto.Page;
 
 @ActiveProfiles("test")
 @SpringBootTest
@@ -150,6 +151,39 @@ class BoardScenarioTest {
       var page = tasks.list(creator, team, sort, direction, 2, null);
       var last = tasks.list(creator, team, sort, direction, 2, page.pageInfo().endCursor());
       assertEquals(expected, Set.of(page.nodes().getFirst().id(), page.nodes().getLast().id(), last.nodes().getFirst().id()));
+    }
+  }
+
+  @Test
+  void sr22_commentsAndHistoryContinueAtTheCorrectScopeAndOrderingKey() {
+    UUID task = create();
+    UUID other = create();
+    var one = tasks.comment(member, team, task, "One");
+    var two = tasks.comment(author, team, task, "Two");
+    db.update("UPDATE comments SET created_at='2025-01-01' WHERE task_id=?", task);
+    var comments = tasks.comments(member, team, task, 1, null);
+    String cursor = comments.pageInfo().endCursor();
+    var more = tasks.comments(member, team, task, 1, cursor);
+    assertEquals(Set.of(one.id(), two.id()), Set.of(comments.nodes().getFirst().id(), more.nodes().getFirst().id()));
+    assertFalse(more.pageInfo().hasNextPage());
+    assertThrows(TeamException.class, () -> tasks.comments(member, team, other, 1, cursor));
+    tasks.move(creator, team, task, 0, IN_PROGRESS, null);
+    tasks.move(creator, team, task, 1, IN_REVIEW, null);
+    tasks.move(author, team, task, 2, IN_PROGRESS, "Fix the issue");
+    var history = tasks.history(member, team, task, 1, null);
+    assertEquals("Fix the issue", history.nodes().getFirst().reason());
+    var rest = tasks.history(member, team, task, 2, history.pageInfo().endCursor());
+    assertEquals(List.of(2, 1), rest.nodes().stream().map(t -> t.version()).toList());
+    assertFalse(rest.pageInfo().hasNextPage());
+    assertThrows(TeamException.class, () -> tasks.history(member, team, task, 2, cursor));
+    for (String value : List.of("0", "-1", "3.14")) {
+      assertThrows(TeamException.class, () -> tasks.history(member, team, task, 2, Page.encode("history:" + task, value)));
+    }
+    for (String value : List.of("no-delimiter", "broken|" + task, "0000-01-01T00:00:00Z|" + task,
+        "+10000-01-01T00:00:00Z|" + task, "2025-01-01T00:00:00Z|1-2-3-4-5")) {
+      String invalid = Page.encode("comments:" + task, value);
+      assertEquals("INVALID_INPUT", assertThrows(TeamException.class,
+          () -> tasks.comments(member, team, task, 1, invalid)).code());
     }
   }
 

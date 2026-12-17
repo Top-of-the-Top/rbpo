@@ -9,8 +9,12 @@ import org.springframework.context.annotation.Configuration;
 class GraphLimits {
   @Bean
   MaxQueryComplexityInstrumentation complexity() {
-    return new MaxQueryComplexityInstrumentation(250, (field, children) ->
-        (field.getParentEnvironment() == null ? 25 : 1) + children);
+    return new MaxQueryComplexityInstrumentation(250, (field, children) -> {
+      boolean lookup = field.getParentEnvironment() == null
+          || field.getParentType().getName().equals("TaskDetails")
+          && field.getFieldDefinition().getName().equals("attachments");
+      return (lookup ? 25 : 1) + children;
+    });
   }
 
   @Bean

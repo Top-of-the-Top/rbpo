@@ -1,6 +1,7 @@
 package vedu.tasks.infrastructure;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.verify;
 
 import java.net.URI;
 import java.net.http.*;
@@ -11,9 +12,11 @@ import org.springframework.beans.factory.annotation.*;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import vedu.auth.application.services.SessionService;
+import vedu.tasks.application.ports.TaskAccess;
 
 @ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -21,6 +24,7 @@ class BoardHttpTest {
   @Value("${local.server.port}") int port;
   @Autowired JdbcTemplate db;
   @Autowired SessionService sessions;
+  @MockitoSpyBean TaskAccess access;
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final HttpClient HTTP = HttpClient.newHttpClient();
   private UUID owner, executor, outsider;
@@ -289,6 +293,69 @@ class BoardHttpTest {
   }
 
   @Test
+  void sr06_graphAndRestAgreeOnMembershipFailuresAndRevokeReadAccess() throws Exception {
+    String mutation = """
+        mutation Check($team:ID!,$login:String!,$member:ID!) {
+          createTeam(input:{name:" "}) { team { id } error { code field } }
+          addTeamMember(input:{teamId:$team, username:$login}) { member { id } error { code } }
+          removeTeamMember(input:{teamId:$team, userId:$member}) { removed hasMore blockingTaskIds error { code } }
+        }
+        """;
+    var input = Map.of("team", teamId, "login", executor, "member", executor);
+    var denied = graph(executor, mutation, input);
+    assertEquals("FORBIDDEN_ACTION", denied.at("/data/removeTeamMember/error/code").asString(), denied::toString);
+    assertEquals("FORBIDDEN_ACTION", denied.at("/data/addTeamMember/error/code").asString());
+    var duplicate = call(owner, "POST", "/teams/" + teamId + "/members", Map.of("username", executor), 409);
+    assertEquals("ALREADY_MEMBER", duplicate.at("/code").asString());
+    var result = graph(owner, mutation, input);
+    assertFalse(result.has("errors"), result::toString);
+    assertEquals("INVALID_INPUT", result.at("/data/createTeam/error/code").asString());
+    assertEquals("name", result.at("/data/createTeam/error/field").asString());
+    assertEquals("ALREADY_MEMBER", result.at("/data/addTeamMember/error/code").asString());
+    assertTrue(result.at("/data/removeTeamMember/removed").asBoolean());
+    assertFalse(result.at("/data/removeTeamMember/hasMore").asBoolean());
+    assertTrue(result.at("/data/removeTeamMember/blockingTaskIds").isEmpty());
+    call(executor, "GET", tasks, null, 404);
+  }
+
+  @Test
+  void sr22_graphReturnsFieldErrorsForInvalidInputAndHidesUnknownTasks() throws Exception {
+    String query = """
+        query Read($team:ID!,$task:ID!) {
+          board(teamId:$team,columns:[{status:TODO},{status:TODO}]) { teamId }
+          task(teamId:$team,taskId:$task) { card { id } }
+        }
+        """;
+    var invalid = graph(owner, query, Map.of("team", teamId, "task", UUID.randomUUID()));
+    var errors = invalid.get("errors");
+    assertEquals(2, errors.size(), invalid::toString);
+    assertEquals(Set.of("NOT_FOUND", "INVALID_INPUT"), Set.of(
+        errors.at("/0/extensions/code").asString(), errors.at("/1/extensions/code").asString()));
+    var create = """
+        mutation Create($in:CreateTaskInput!){ createTask(input:$in){task {id} error {code field}} }
+        """;
+    var args = Map.of("teamId", teamId, "assigneeId", executor, "title", "T", "description", "", "dueDate", "2029-02-29");
+    var badDate = graph(owner, create, Map.of("in", args));
+    assertEquals("INVALID_INPUT", badDate.at("/data/createTask/error/code").asString());
+    assertEquals("dueDate", badDate.at("/data/createTask/error/field").asString());
+    assertTrue(call(owner, "GET", tasks, null, 200).get("nodes").isEmpty());
+  }
+
+  @Test
+  void sr02_graphRejectsInvalidVersionsAndOverlongReasonsBeforeChangingStatus() throws Exception {
+    String task = create();
+    String mutation = "mutation Update($in:MoveTaskInput!){ moveTask(input:$in){task { version } error {code} } }";
+    for (var input : List.of(
+        Map.of("teamId", teamId, "taskId", task, "expectedVersion", 0, "toStatus", "IN_PROGRESS",
+            "reason", "x".repeat(2001)),
+        Map.of("teamId", teamId, "taskId", task, "expectedVersion", -1, "toStatus", "IN_PROGRESS"))) {
+      var result = graph(executor, mutation, Map.of("in", input));
+      assertEquals("INVALID_INPUT", result.at("/data/moveTask/error/code").asString(), result::toString);
+    }
+    assertEquals("TODO", call(owner, "GET", tasks + "/" + task, null, 200).at("/card/status").asString());
+  }
+
+  @Test
   void documentedBoardQueriesRoundTrip() throws Exception {
     String task = create();
     var columns = List.of(Map.of("status", "TODO", "first", 20));
@@ -308,6 +375,22 @@ class BoardHttpTest {
     try (var in = getClass().getResourceAsStream("/contracts/" + name + ".graphql")) {
       return new String(Objects.requireNonNull(in).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
     }
+  }
+
+  @Test
+  void sr23_graphChargesAliasesForEachAttachmentLookupBeforeReadingData() throws Exception {
+    String task = create();
+    var variables = Map.of("teamId", teamId, "taskId", task);
+    var ordinary = graph(owner, document("OpenTask"), variables);
+    assertFalse(ordinary.has("errors"), ordinary::toString);
+    assertTrue(ordinary.at("/data/task/attachments").isArray());
+    String aliases = java.util.stream.IntStream.range(0, 10)
+        .mapToObj(i -> "a" + i + ":attachments { id }").collect(java.util.stream.Collectors.joining(" "));
+    String query = "query Many($teamId:ID!,$taskId:ID!){task(teamId:$teamId,taskId:$taskId){" + aliases + "}}";
+    var rejected = graph(owner, query, variables);
+    verify(access).find(owner, UUID.fromString(teamId), UUID.fromString(task));
+    assertTrue(rejected.has("errors"), rejected::toString);
+    assertTrue(rejected.path("data").isMissingNode() || rejected.path("data").isNull());
   }
 
   @Test

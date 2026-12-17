@@ -1,10 +1,11 @@
 package vedu.teams.application;
 
 import java.util.UUID;
+import java.util.function.Supplier;
 import vedu.teams.application.dto.*;
 import vedu.teams.application.ports.*;
 
-public final class TeamService {
+public final class TeamService implements TeamMembership {
   private final TeamStore store;
   private final Changes changes;
   private final Transactions tx;
@@ -19,8 +20,15 @@ public final class TeamService {
     return store.membership(actor, team, false).isPresent();
   }
 
-  public void requireMember(UUID actor, UUID team) {
+  private void requireMember(UUID actor, UUID team) {
     if (!member(actor, team)) throw new TeamException("NOT_FOUND");
+  }
+
+  public <T> T asMember(UUID actor, UUID team, Supplier<T> operation) {
+    return tx.run(() -> {
+      requireMember(actor, team);
+      return operation.get();
+    });
   }
 
   public Team create(UUID actor, String name) {
@@ -70,8 +78,7 @@ public final class TeamService {
   }
 
   public Page<UserSummary> members(UUID actor, UUID team, int first, String after) {
-    return tx.run(() -> {
-      requireMember(actor, team);
+    return asMember(actor, team, () -> {
       Page.checkSize(first);
       String scope = "members:" + team;
       return Page.of(store.members(team, first + 1, Page.fromId(scope, after)), first, scope, u -> u.id().toString());

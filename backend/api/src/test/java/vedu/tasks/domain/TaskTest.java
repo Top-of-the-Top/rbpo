@@ -70,6 +70,61 @@ class TaskTest {
   }
 
   @Test
+  void sr09_validatesReasonsAndVersionEvenWhenRequestsBypassWebValidation() {
+    Task review = task(IN_REVIEW);
+    assertEquals("REASON_REQUIRED", assertThrows(TaskException.class,
+        () -> review.move(AUTHOR, 5, IN_PROGRESS, null)).code());
+    assertEquals("INVALID_INPUT", assertThrows(TaskException.class,
+        () -> review.move(AUTHOR, 5, IN_PROGRESS, "contains\0null")).code());
+    assertEquals("INVALID_INPUT", assertThrows(TaskException.class,
+        () -> review.move(AUTHOR, 5, null, null)).code());
+    assertEquals("INVALID_INPUT", assertThrows(TaskException.class,
+        () -> task(TODO).assign(AUTHOR, -1, EXECUTOR)).code());
+    assertEquals(IN_PROGRESS, review.move(AUTHOR, 5, IN_PROGRESS, "a".repeat(2000)).status());
+  }
+
+  @Test
+  void sr16_newTasksAndEditsEnforceTheSameFieldLimits() {
+    for (String title : java.util.Arrays.asList(null, " \n ", "x".repeat(201), "x\0y")) {
+      assertThrows(TaskException.class, () -> task(TODO).edit(AUTHOR, 5, title, "", Priority.LOW, null, Recurrence.NONE));
+    }
+    for (String text : java.util.Arrays.asList(null, "x".repeat(10001), "x\0y")) {
+      assertThrows(TaskException.class, () -> task(TODO).edit(AUTHOR, 5, "T", text, Priority.LOW, null, Recurrence.NONE));
+    }
+    assertThrows(TaskException.class, () -> task(TODO).edit(AUTHOR, 5, "T", "", null, null, Recurrence.NONE));
+    assertThrows(TaskException.class, () -> task(TODO).edit(AUTHOR, 5, "T", "", Priority.LOW, null, null));
+    assertThrows(TaskException.class, () -> task(TODO).assign(AUTHOR, 5, null));
+    assertThrows(TaskException.class, () -> task(null));
+    for (int year : new int[]{0, 10000}) {
+      assertThrows(TaskException.class, () -> task(TODO).edit(AUTHOR, 5, "T", "", Priority.LOW,
+          LocalDate.of(year, 1, 1), Recurrence.NONE));
+    }
+    var changed = task(TODO).edit(AUTHOR, 5, "x".repeat(200), "y".repeat(10000), Priority.LOW, null, Recurrence.NONE);
+    assertEquals(6, changed.version());
+    assertNull(changed.dueDate());
+  }
+
+  @Test
+  void recurrenceAdvancesOnlyAfterAcceptanceAndStopsWhenDisabled() {
+    assertThrows(TaskException.class, () -> task(IN_REVIEW).next());
+    for (Recurrence period : Recurrence.values()) {
+      var source = task(IN_REVIEW).edit(AUTHOR, 5, "T", "", Priority.LOW, DUE, period);
+      var done = source.move(AUTHOR, 6, DONE, null);
+      if (period == Recurrence.NONE) {
+        assertThrows(TaskException.class, done::next);
+      } else {
+        var expected = switch (period) {
+          case DAILY -> LocalDate.of(2028, 2, 1);
+          case WEEKLY -> LocalDate.of(2028, 2, 7);
+          case MONTHLY -> LocalDate.of(2028, 2, 29);
+          default -> throw new AssertionError(period);
+        };
+        assertEquals(expected, done.next().dueDate());
+      }
+    }
+  }
+
+  @Test
   void recurringTaskRequiresDueDateAndUsesPreviousDeadline() {
     assertThrows(TaskException.class, () -> task(TODO).edit(AUTHOR, 5, "T", "", Priority.HIGH, null, Recurrence.DAILY));
     Task next = task(DONE).next();

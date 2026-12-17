@@ -22,18 +22,19 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import vedu.auth.application.dto.SessionDetails;
-import vedu.teams.application.TeamService;
+import vedu.teams.application.TeamException;
+import vedu.teams.application.ports.TeamMembership;
 import vedu.infrastructure.web.ApiError;
 
 @RestController
 @Tag(name = "Команды")
 class TeamEvents {
-  private final TeamService teams;
+  private final TeamMembership teams;
   private final StreamAuthorization authorization;
   private final Set<Stream> streams = ConcurrentHashMap.newKeySet();
   private final ExecutorService dispatcher = Executors.newFixedThreadPool(4, Thread.ofVirtual().factory());
 
-  TeamEvents(TeamService teams, StreamAuthorization authorization) {
+  TeamEvents(TeamMembership teams, StreamAuthorization authorization) {
     this.teams = teams;
     this.authorization = authorization;
   }
@@ -47,19 +48,18 @@ class TeamEvents {
       content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiError.class)))
   ResponseEntity<?> subscribe(@PathVariable UUID teamId, Authentication actor) throws IOException {
     UUID user = UUID.fromString(actor.getName());
-    if (!teams.member(user, teamId)) {
-      return ResponseEntity.status(404).contentType(MediaType.APPLICATION_JSON).body(new ApiError("NOT_FOUND"));
-    }
     var stream = new Stream(user, teamId, (SessionDetails) actor.getDetails());
-    if (!register(stream)) {
-      return ResponseEntity.status(429).contentType(MediaType.APPLICATION_JSON).body(new ApiError("RATE_LIMITED"));
-    }
+    stream.emitter.send(SseEmitter.event().name("ready").data("{}"));
     try {
-      stream.emitter.send(SseEmitter.event().name("ready").data("{}"));
+      if (!teams.asMember(user, teamId, () -> register(stream))) {
+        return ResponseEntity.status(429).contentType(MediaType.APPLICATION_JSON).body(new ApiError("RATE_LIMITED"));
+      }
       return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM)
           .header("Cache-Control", "no-store").header("X-Accel-Buffering", "no").body(stream.emitter);
-    } catch (IOException | RuntimeException e) {
-      streams.remove(stream);
+    } catch (TeamException denied) {
+      return ResponseEntity.status(404).contentType(MediaType.APPLICATION_JSON).body(new ApiError("NOT_FOUND"));
+    } catch (RuntimeException e) {
+      stream.close();
       throw e;
     }
   }

@@ -35,8 +35,14 @@ public record Page<T>(List<T> nodes, PageInfo pageInfo) {
   }
 
   public static UUID fromId(String scope, String cursor) {
+    return cursor == null ? null : parseId(decode(scope, cursor));
+  }
+
+  public static UUID parseId(String value) {
     try {
-      return cursor == null ? null : UUID.fromString(decode(scope, cursor));
+      UUID id = UUID.fromString(value);
+      if (id.toString().equals(value)) return id;
+      throw new TeamException("INVALID_INPUT");
     } catch (IllegalArgumentException ex) {
       throw new TeamException("INVALID_INPUT");
     }

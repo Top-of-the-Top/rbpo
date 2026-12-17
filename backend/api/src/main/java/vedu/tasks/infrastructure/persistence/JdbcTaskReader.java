@@ -62,13 +62,9 @@ class JdbcTaskReader implements TaskReader {
     static Position parse(String scope, String after) {
       if (after == null) return new Position(null, null);
       String key = Page.decode(scope, after);
-      try {
-        int split = key.lastIndexOf('|');
-        if (split < 0) throw new IllegalArgumentException();
-        return new Position(key.substring(0, split), UUID.fromString(key.substring(split + 1)));
-      } catch (IllegalArgumentException ex) {
-        throw new TeamException("INVALID_INPUT");
-      }
+      int split = key.lastIndexOf('|');
+      if (split < 1) throw new TeamException("INVALID_INPUT");
+      return new Position(key.substring(0, split), Page.parseId(key.substring(split + 1)));
     }
 
     Timestamp timestamp() {

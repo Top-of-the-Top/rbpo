@@ -57,10 +57,10 @@ public record Task(UUID id, UUID teamId, UUID authorId, UUID assigneeId, String 
     checkVersion(expected);
     List<Status> allowed = allowedTransitions(actor);
     require(status == DONE || !allowed.isEmpty(), "FORBIDDEN_ACTION");
+    require(to != null && (reason == null || reason.length() <= 2000 && !reason.contains("\0")), "INVALID_INPUT");
     require(allowed.contains(to), "INVALID_TRANSITION");
     if (status == IN_REVIEW && to == IN_PROGRESS) {
       require(reason != null && !reason.isBlank(), "REASON_REQUIRED");
-      text(reason, 2000);
     }
     return revised(assigneeId, to);
   }
@@ -103,6 +103,7 @@ public record Task(UUID id, UUID teamId, UUID authorId, UUID assigneeId, String 
   }
 
   private void checkVersion(int expected) {
+    require(expected >= 0, "INVALID_INPUT");
     require(version == expected, "STALE_VERSION");
   }
 

@@ -8,6 +8,8 @@ import static vedu.tasks.domain.Task.Status.*;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import vedu.tasks.application.dto.Board.ColumnInput;
 import vedu.tasks.application.dto.TaskDetails.*;
@@ -15,24 +17,25 @@ import vedu.tasks.application.ports.*;
 import vedu.tasks.domain.Task;
 import vedu.tasks.domain.TaskException;
 import vedu.teams.application.TeamException;
-import vedu.teams.application.TeamService;
 import vedu.teams.application.ports.*;
 
 class TaskServiceTest {
   private final UUID actor = UUID.randomUUID(), team = UUID.randomUUID(), task = UUID.randomUUID(), other = UUID.randomUUID();
   private final Task original = new Task(task, team, actor, other, "Title", "", Priority.NORMAL, null, Recurrence.NONE, TODO, 0);
-  private final TeamService teams = mock(TeamService.class);
+  private final TeamMembership teams = mock(TeamMembership.class);
   private final TaskStore store = mock(TaskStore.class);
   private final TaskReader reader = mock(TaskReader.class);
   private final AssignmentOutbox outbox = mock(AssignmentOutbox.class);
-  private final TaskService service = new TaskService(teams, store, reader, outbox, mock(Changes.class),
-      new Transactions() {
-        public <T> T run(java.util.function.Supplier<T> action) { return action.get(); }
-      });
+  private final TaskService service = new TaskService(teams, store, reader, outbox, mock(Changes.class));
+
+  @BeforeEach
+  void allowMembership() {
+    when(teams.asMember(eq(actor), eq(team), any())).thenAnswer(call -> call.getArgument(2, Supplier.class).get());
+  }
 
   @Test
   void sr01_membershipCheckedBeforeAnyQuery() {
-    doThrow(new TeamException("NOT_FOUND")).when(teams).requireMember(actor, team);
+    doThrow(new TeamException("NOT_FOUND")).when(teams).asMember(eq(actor), eq(team), any());
     assertThrows(TeamException.class, () -> service.board(actor, team, null));
     assertThrows(TeamException.class, () -> service.details(actor, team, task));
     assertThrows(TeamException.class, () -> service.move(actor, team, task, 0, IN_PROGRESS, null));
@@ -61,8 +64,47 @@ class TaskServiceTest {
   }
 
   @Test
+  void sr16_reassigningToTheExistingMemberDoesNotEnqueueDuplicateMail() {
+    when(store.get(team, task, true)).thenReturn(Optional.of(original));
+    when(teams.member(other, team)).thenReturn(true);
+    service.assign(actor, team, task, 0, other);
+    verifyNoInteractions(outbox);
+  }
+
+  @Test
+  void sr19_subtaskOrderRejectsMissingRepeatedOrForeignIdsWithoutChangingProgress() {
+    var first = new Subtask(UUID.randomUUID(), "Done", true);
+    var second = new Subtask(UUID.randomUUID(), "Next", false);
+    when(store.get(team, task, true)).thenReturn(Optional.of(original));
+    when(reader.children(task)).thenReturn(List.of(first, second));
+    assertThrows(TaskException.class, () -> service.reorder(actor, team, task, 0, null));
+    for (var order : List.of(List.of(first.id()), List.of(first.id(), first.id()),
+        List.of(first.id(), UUID.randomUUID()))) {
+      assertThrows(TaskException.class, () -> service.reorder(actor, team, task, 0, order));
+    }
+    verify(store, never()).replaceChildren(any(), anyList());
+    verify(store, never()).save(any());
+    service.reorder(actor, team, task, 0, List.of(second.id(), first.id()));
+    verify(store).replaceChildren(task, List.of(second, first));
+  }
+
+  @Test
+  void subtaskLimitRejectsTheNextAdditionWithoutLosingExistingItems() {
+    var existing = java.util.stream.IntStream.range(0, 100)
+        .mapToObj(i -> new Subtask(UUID.randomUUID(), "Item " + i, true)).toList();
+    when(store.get(team, task, true)).thenReturn(Optional.of(original));
+    when(reader.children(task)).thenReturn(existing);
+    assertThrows(TaskException.class, () -> service.addChild(actor, team, task, 0, "Too many"));
+    verify(store, never()).replaceChildren(any(), anyList());
+  }
+
+  @Test
   void boardRejectsInvalidPageSizesAndDuplicateStatuses() {
     var column = new ColumnInput(TODO, 10, null);
+    assertThrows(TaskException.class, () -> service.board(actor, team, List.of()));
+    assertThrows(TaskException.class, () -> service.board(actor, team, java.util.Collections.nCopies(5, column)));
+    assertThrows(TaskException.class, () -> service.board(actor, team, java.util.Collections.singletonList(null)));
+    assertThrows(TaskException.class, () -> service.board(actor, team, List.of(new ColumnInput(null, 10, null))));
     assertThrows(TaskException.class, () -> service.board(actor, team, List.of(column, column)));
     assertThrows(TeamException.class, () -> service.board(actor, team, List.of(new ColumnInput(TODO, 51, null))));
     verifyNoInteractions(reader);

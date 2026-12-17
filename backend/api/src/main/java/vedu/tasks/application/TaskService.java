@@ -14,43 +14,33 @@ import vedu.tasks.application.ports.*;
 import vedu.tasks.domain.Task;
 import vedu.tasks.domain.Task.*;
 import vedu.tasks.domain.TaskException;
-import vedu.teams.application.TeamService;
 import vedu.teams.application.dto.Page;
 import vedu.teams.application.ports.*;
 
 public final class TaskService {
   private static final Pattern MENTION = Pattern.compile("(?<![\\w.-])@([a-zA-Z0-9._-]{3,50})(?![\\w.-])");
-  private final TeamService teams;
+  private final TeamMembership teams;
   private final TaskStore store;
   private final TaskReader reader;
   private final AssignmentOutbox outbox;
   private final Changes changes;
-  private final Transactions tx;
 
-  public TaskService(TeamService teams, TaskStore store, TaskReader reader, AssignmentOutbox outbox,
-                     Changes changes, Transactions tx) {
+  public TaskService(TeamMembership teams, TaskStore store, TaskReader reader, AssignmentOutbox outbox,
+                     Changes changes) {
     this.teams = teams;
     this.store = store;
     this.reader = reader;
     this.outbox = outbox;
     this.changes = changes;
-    this.tx = tx;
-  }
-
-  private <T> T inTeam(UUID actor, UUID team, Supplier<T> action) {
-    return tx.run(() -> {
-      teams.requireMember(actor, team);
-      return action.get();
-    });
   }
 
   private <T> T withTask(UUID actor, UUID team, UUID task, boolean write, Function<Task, T> action) {
-    return inTeam(actor, team, () ->
+    return teams.asMember(actor, team, () ->
         action.apply(store.get(team, task, write).orElseThrow(() -> new TaskException("NOT_FOUND"))));
   }
 
   public Board board(UUID actor, UUID team, List<ColumnInput> requested) {
-    return inTeam(actor, team, () -> {
+    return teams.asMember(actor, team, () -> {
       var columns = requested == null
           ? Arrays.stream(Status.values()).map(s -> new ColumnInput(s, 20, null)).toList() : requested;
       require(!columns.isEmpty() && columns.size() <= Status.values().length, "INVALID_INPUT");
@@ -64,7 +54,7 @@ public final class TaskService {
   }
 
   public Page<TaskCard> list(UUID actor, UUID team, TaskSort sort, Direction direction, int first, String after) {
-    return inTeam(actor, team, () -> {
+    return teams.asMember(actor, team, () -> {
       Page.checkSize(first);
       return reader.list(team, sort, direction, first, after);
     });
@@ -92,7 +82,7 @@ public final class TaskService {
 
   public TaskCard create(UUID actor, UUID team, UUID assignee, String title, String description,
                          Priority priority, LocalDate dueDate, Recurrence recurrence) {
-    return inTeam(actor, team, () -> {
+    return teams.asMember(actor, team, () -> {
       Task task = new Task(UUID.randomUUID(), team, actor, assignee, title, description,
           priority == null ? Priority.NORMAL : priority, dueDate,
           recurrence == null ? Recurrence.NONE : recurrence, Status.TODO, 0);
