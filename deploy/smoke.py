@@ -79,6 +79,38 @@ def register(password=None):
     return username, email, tokens["accessToken"]
 
 
+def multipart(files, owner, member):
+    parts = [b"a" * (8 * 1024 * 1024 - 1) + b"\xe2", b"\x82\xac" + b"\n" * 137]
+    size = sum(map(len, parts))
+    session = request(files, {"name": "multipart.txt", "size": size}, owner, status=201)
+    assert session["partCount"] == 2
+    item = files + "/" + session["id"]
+    hashes = [{"number": number, "checksum": base64.b64encode(hashlib.sha256(body).digest()).decode()}
+              for number, body in enumerate(parts, 1)]
+    links = request(item + "/parts", {"parts": hashes}, owner)
+    assert [part["contentLength"] for part in links] == [len(part) for part in parts]
+    rebound = {"number": 1, "checksum": hashes[1]["checksum"]}
+    request(item + "/parts", {"parts": [rebound]}, owner, status=400)
+    tags = []
+    for link in reversed(links):
+        data = parts[link["number"] - 1]
+        headers = {"x-amz-checksum-sha256": link["checksum"]}
+        request(link["url"], data[:1], method="PUT", headers=headers, status=(400, 403))
+        response, _ = request(link["url"], data, method="PUT", headers=headers, raw=True)
+        tags.append({"number": link["number"], "etag": response["ETag"]})
+    request(item + "/complete", {"parts": tags}, owner, status=400)
+    tags.reverse()
+    request(item + "/complete", {"parts": tags}, member, status=404)
+    for _ in range(2):
+        result = request(item + "/complete", {"parts": tags}, owner)
+        assert result["id"] == session["id"] and result["size"] == size
+    assert len(request(files, token=member)) == 1
+    _, body = request(item + "/download", token=member, raw=True)
+    assert body == b"".join(parts)
+    request(item, token=owner, method="DELETE", status=204)
+    print("Two-part PUT, length and digest binding, ETag ordering and byte-for-byte download passed")
+
+
 def run():
     assert request("/v3/api-docs")["paths"].get("/api/teams")
     request("/internal/mail/otp/unknown", {}, status=404)
@@ -131,6 +163,7 @@ def run():
     request(files + "/" + cancelled + "/upload", token=worker, method="DELETE", status=204)
     request(files + "/" + cancelled + "/parts", parts, worker, status=404)
     print("All seven attachment operations, checksum, roles and membership revocation passed")
+    multipart(files, author, worker)
 
 
 if __name__ == "__main__":

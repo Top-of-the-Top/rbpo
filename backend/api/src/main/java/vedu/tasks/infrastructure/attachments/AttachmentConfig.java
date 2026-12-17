@@ -5,7 +5,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import software.amazon.awssdk.core.exception.SdkException;
 import vedu.tasks.application.attachments.Attachments;
@@ -13,7 +12,6 @@ import vedu.tasks.application.ports.ObjectStorage;
 import vedu.tasks.application.ports.TaskAccess;
 
 @Configuration
-@EnableScheduling
 class AttachmentConfig {
   @Bean
   @Lazy

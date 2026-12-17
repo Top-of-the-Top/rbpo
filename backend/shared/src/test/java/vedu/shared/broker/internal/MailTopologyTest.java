@@ -7,14 +7,15 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
-import java.util.Map;
+import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.MessagePostProcessor;
 import org.springframework.amqp.core.ReturnedMessage;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import vedu.shared.broker.api.BrokerPublishException;
-import vedu.shared.broker.api.SendEmailMessage;
+import vedu.shared.broker.api.SendAssignmentMessage;
 
 class MailTopologyTest {
   @Test
@@ -31,7 +32,7 @@ class MailTopologyTest {
   void failsIfBrokerNacksOrReturnsAnUnroutableMessage() {
     var template = mock(RabbitTemplate.class);
     var client = new RabbitMqClient(template);
-    var message = SendEmailMessage.of("unused@example.org", "unused", Map.of());
+    var message = new SendAssignmentMessage(UUID.randomUUID(), Instant.now());
     for (boolean returned : new boolean[]{true, false}) {
       doAnswer(call -> {
         CorrelationData data = call.getArgument(4);

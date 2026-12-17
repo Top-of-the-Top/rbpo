@@ -6,7 +6,7 @@ import java.util.UUID;
 
 public record SendEmailMessage(
     UUID messageId, Instant occurredAt, String to, String template, Map<String, String> params)
-    implements BrokerMessage {
+    implements EmailJob {
 
   public static final String ROUTING_KEY = "email.send";
 
@@ -25,6 +25,10 @@ public record SendEmailMessage(
   }
 
   @Override
+  public String toString() {
+    return "SendEmailMessage[redacted]";
+  }
+
   public String routingKey() {
     return ROUTING_KEY;
   }

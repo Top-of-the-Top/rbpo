@@ -6,6 +6,7 @@ import static vedu.tasks.domain.attachments.UploadFailure.Code.*;
 
 import java.io.ByteArrayInputStream;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
@@ -20,10 +21,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.PlatformTransactionManager;
+import software.amazon.awssdk.core.exception.SdkClientException;
+import vedu.tasks.application.attachments.Upload;
 import vedu.tasks.application.attachments.Attachments;
 import vedu.tasks.application.attachments.Attachments.*;
 import vedu.tasks.application.ports.ObjectStorage;
 import vedu.tasks.application.ports.TaskAccess;
+import vedu.tasks.domain.attachments.FileSpec;
 import vedu.tasks.domain.attachments.UploadFailure;
 
 @SpringBootTest
@@ -165,5 +169,80 @@ class AttachmentDatabaseTest {
     assertThrows(UploadFailure.class, () -> files.sign(scope, id, List.of(other)));
     files.abort(scope, id);
     assertThrows(UploadFailure.class, () -> files.sign(scope, id, List.of(part)));
+  }
+
+  @Test
+  void sr20ConcurrentReservationCannotExceedQuota() {
+    for (int i = 0; i < 9; i++) files.begin(scope, "first.txt", 5);
+    var winner = new Upload(UUID.randomUUID(), task, worker,
+        new FileSpec("other.txt", 5), "winner",
+        Instant.now().plusSeconds(120), false);
+    when(storage.begin(any())).thenAnswer(_ -> {
+      rows.add(winner);
+      return "loser";
+    });
+    assertEquals(ATTACHMENT_LIMIT, assertThrows(UploadFailure.class,
+        () -> files.begin(scope, "last.txt", 5)).code());
+    assertEquals(10, rows.count(task));
+    assertEquals("winner", rows.find(task, winner.id()).orElseThrow().uploadId());
+  }
+
+  @Test
+  void sr20FailedCleanupYieldsItsSlotAndDiscardedUploadsRemainInvisible() {
+    var first = files.begin(scope, "cancelled.txt", 5).id();
+    files.abort(scope, first);
+    var expired = files.begin(scope, "expired.txt", 5).id();
+    db.update("UPDATE attachments SET expires_at='epoch' WHERE id=?", expired);
+    doThrow(SdkClientException.create("unavailable"))
+        .when(storage).discard(argThat(upload -> upload.id().equals(first)));
+    var sweep = new AttachmentConfig.Janitor(rows, storage);
+    sweep.sweep();
+    assertTrue(rows.garbage().stream().noneMatch(u -> u.id().equals(first)));
+    assertEquals(0, rows.count(task));
+    assertTrue(rows.find(task, first).isEmpty());
+    assertEquals(0, db.queryForObject("SELECT count(*) FROM attachments WHERE id=?", Integer.class, expired));
+    db.update("UPDATE attachments SET expires_at='epoch' WHERE id=?", first);
+    reset(storage);
+    sweep.sweep();
+    verify(storage).discard(argThat(u -> u.id().equals(first)));
+    assertEquals(0, db.queryForObject("SELECT count(*) FROM attachments WHERE id=?", Integer.class, first));
+  }
+
+  @Test
+  void sr20DeletedTasksAreNotStarvedByABacklogOfFailedDiscards() {
+    var id = files.begin(scope, "work.txt", body.length).id();
+    rows.ready(id);
+    db.update("UPDATE tasks SET deleted_at=now()-interval '5 minutes' WHERE id=?", task);
+    db.update("""
+        INSERT INTO attachments(id, task_id, uploader_id, file_name, file_size, upload_id, state, expires_at)
+        SELECT gen_random_uuid(), ?, ?, 'stale.txt', 5, 'failed', 'DISCARD', now()-interval '1 second'
+        FROM generate_series(1, 50)
+        """, task, author);
+    var batch = rows.garbage();
+    assertEquals(50, batch.size());
+    assertTrue(batch.stream().anyMatch(upload -> id.equals(upload.id())));
+    assertFalse(rows.garbage().stream().anyMatch(upload -> id.equals(upload.id())));
+  }
+
+  @Test
+  void sr20RejectsPartialDuplicateAndMalformedPartsBeforeCallingStorage() {
+    var id = files.begin(scope, "two.txt", FileSpec.CHUNK + 1).id();
+    var part = new Digest(1, checksum);
+    assertThrows(UploadFailure.class, () -> files.sign(scope, id, List.of()));
+    assertThrows(UploadFailure.class, () -> files.sign(scope, id, List.of(part, part)));
+    assertThrows(UploadFailure.class, () -> files.sign(scope, id, List.of(part, part, part)));
+    files.sign(scope, id, List.of(part));
+    assertThrows(UploadFailure.class, () -> files.complete(scope, id, List.of(new ETag(1, "tag"))));
+    files.sign(scope, id, List.of(new Digest(2, checksum)));
+    assertThrows(UploadFailure.class, () -> files.complete(scope, id, List.of(new ETag(1, "tag"))));
+    for (var last : List.of(new ETag(1, "tag"), new ETag(2, null), new ETag(2, "tag\n"))) {
+      assertThrows(UploadFailure.class, () -> files.complete(scope, id, List.of(new ETag(1, "tag"), last)));
+    }
+    db.update("UPDATE attachments SET expires_at='epoch' WHERE id=?", id);
+    assertEquals(UPLOAD_CLOSED, assertThrows(UploadFailure.class,
+        () -> files.sign(scope, id, List.of(part))).code());
+    verify(storage, never()).finish(any(), any());
+    verify(storage, never()).read(any());
+    assertTrue(files.list(scope).isEmpty());
   }
 }

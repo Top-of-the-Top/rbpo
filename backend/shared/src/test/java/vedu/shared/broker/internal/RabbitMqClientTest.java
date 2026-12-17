@@ -8,14 +8,15 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
-import java.util.Map;
+import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.AmqpConnectException;
 import org.springframework.amqp.core.MessagePostProcessor;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import vedu.shared.broker.api.BrokerPublishException;
-import vedu.shared.broker.api.SendEmailMessage;
+import vedu.shared.broker.api.SendAssignmentMessage;
 
 class RabbitMqClientTest {
 
@@ -24,7 +25,7 @@ class RabbitMqClientTest {
 
   @Test
   void publishesToTopicExchangeWithMessageRoutingKey() {
-    var message = SendEmailMessage.of("a@b.c", "otp", Map.of("code", "123456"));
+    var message = new SendAssignmentMessage(UUID.randomUUID(), Instant.now());
 
     doAnswer(call -> {
       CorrelationData data = call.getArgument(4);
@@ -41,7 +42,7 @@ class RabbitMqClientTest {
 
   @Test
   void wrapsBrokerFailureIntoPublishException() {
-    var message = SendEmailMessage.of("a@b.c", "otp", Map.of());
+    var message = new SendAssignmentMessage(UUID.randomUUID(), Instant.now());
     doThrow(new AmqpConnectException(new RuntimeException("down")))
         .when(template)
         .convertAndSend(any(String.class), any(String.class), any(Object.class), any(MessagePostProcessor.class), any(CorrelationData.class));

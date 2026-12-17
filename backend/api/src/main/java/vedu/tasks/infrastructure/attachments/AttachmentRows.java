@@ -83,16 +83,18 @@ class AttachmentRows implements AttachmentRepository {
   }
 
   public void discard(UUID id) {
-    db.update("UPDATE attachments SET state='DISCARD' WHERE id=?", id);
+    db.update("UPDATE attachments SET state='DISCARD', expires_at=now() WHERE id=?", id);
   }
 
   List<Upload> garbage() {
     return db.query("""
-        UPDATE attachments a SET state='DISCARD' WHERE id IN (
-          SELECT id FROM attachments
-          WHERE state='DISCARD' OR state='OPEN' AND expires_at <= now()
-                OR EXISTS (SELECT 1 FROM tasks t WHERE t.id=task_id AND t.deleted_at IS NOT NULL)
-          ORDER BY expires_at LIMIT 50 FOR UPDATE SKIP LOCKED
+        UPDATE attachments a SET state='DISCARD', expires_at=now()+interval '1 minute' WHERE id IN (
+          SELECT f.id FROM attachments f JOIN tasks t ON t.id=f.task_id
+          WHERE (f.state IN ('DISCARD', 'OPEN') AND f.expires_at <= now())
+             OR (f.state <> 'DISCARD' AND t.deleted_at IS NOT NULL)
+          ORDER BY CASE WHEN f.state='DISCARD' THEN f.expires_at
+                        ELSE LEAST(f.expires_at, t.deleted_at) END, f.id
+          LIMIT 50 FOR UPDATE OF f SKIP LOCKED
         ) RETURNING a.*
         """, this::map);
   }

@@ -37,14 +37,19 @@ public final class Attachments {
   }
 
   public Session begin(Scope scope, String name, long size) {
-    return rows.atomic(() -> {
+    var file = rows.atomic(() -> {
       rights(scope, true).upload(scope.actor);
-      var file = new FileSpec(name, size);
-      file.checkQuota(rows.count(scope.task));
-      var id = UUID.randomUUID();
-      var expires = Instant.now().plusSeconds(3600);
-      var upload = new Upload(id, scope.task, scope.actor, file, storage.begin(id), expires, false);
+      var spec = new FileSpec(name, size);
+      spec.checkQuota(rows.count(scope.task));
+      return spec;
+    });
+    var id = UUID.randomUUID();
+    var expires = Instant.now().plusSeconds(3600);
+    var upload = new Upload(id, scope.task, scope.actor, file, storage.begin(id), expires, false);
+    return rows.atomic(() -> {
       rows.onRollback(() -> storage.discard(upload));
+      rights(scope, true).upload(scope.actor);
+      file.checkQuota(rows.count(scope.task));
       rows.add(upload);
       return new Session(id, FileSpec.CHUNK, file.parts(), expires);
     });

@@ -62,7 +62,6 @@ services:
       MINIO_ENDPOINT: http://minio:9000
       UPLOAD_ORIGIN: https://${UPLOAD_HOST:-uploads.localhost}
       WEB_ORIGIN: ${WEB_ORIGIN:-https://localhost}
-      SPRING_TASK_SCHEDULING_POOL_SIZE: 3
       API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
     depends_on:
       postgres: {condition: service_healthy}

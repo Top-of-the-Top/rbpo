@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import com.rabbitmq.client.Channel;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -60,5 +61,47 @@ class MailConsumerTest {
     doThrow(new InvalidRecipient()).when(smtp).send(letter);
     consumer.assignment(task, channel, 47);
     verify(channel).basicReject(47, false);
+  }
+
+  @Test
+  void sr13DoesNotSendCodeThatExpiredDuringMailboxLookup() throws Exception {
+    var start = Instant.now();
+    var end = start.plusSeconds(5);
+    var event = new SendOtpMessage(id, start, end);
+    when(source.load("otp", id)).thenReturn(Optional.of(letter));
+    try (var clock = mockStatic(Instant.class, CALLS_REAL_METHODS)) {
+      clock.when(Instant::now).thenReturn(start, end);
+      consumer.otp(event, channel, 48);
+    }
+    verify(source).load("otp", id);
+    verifyNoInteractions(smtp);
+    verify(channel).basicAck(48, false);
+  }
+
+  @Test
+  void sr13FreshOtpIsAcknowledgedOnlyAfterSmtpAcceptsTheLetter() throws Exception {
+    when(source.load("otp", id)).thenReturn(Optional.of(letter));
+    consumer.otp(new SendOtpMessage(id, Instant.now().plusSeconds(90)), channel, 49);
+    var order = inOrder(source, smtp, channel);
+    order.verify(source).load("otp", id);
+    order.verify(smtp).send(letter);
+    order.verify(channel).basicAck(49, false);
+  }
+
+  @Test
+  void sr13LegacyOtpIsConsumedWithoutSendingOrDeadLettering() throws Exception {
+    var legacy = SendEmailMessage.of("person@example.org", "otp", Map.of());
+    consumer.assignment(legacy, channel, 50);
+    verifyNoInteractions(source, smtp);
+    verify(channel).basicAck(50, false);
+  }
+
+  @Test
+  void sr13LegacyNotificationIsQuarantinedInsteadOfSilentlyDiscarded() throws Exception {
+    var legacy = SendEmailMessage.of("person@example.org", "notification", Map.of());
+    consumer.assignment(legacy, channel, 51);
+    verifyNoInteractions(source, smtp);
+    verify(channel).basicReject(51, false);
+    verifyNoMoreInteractions(channel);
   }
 }
