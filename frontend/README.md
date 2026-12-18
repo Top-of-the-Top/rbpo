@@ -1,75 +1,44 @@
-# React + TypeScript + Vite
+# Фронтенд Vedu
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+[Локальный запуск](#локальный-запуск) · [Проверки](#проверки) · [Сборка](#сборка)
 
-Currently, two official plugins are available:
+## Локальный запуск
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Нужны Node.js 24, npm, Docker Compose и OpenSSL. Запускайте стенд с синтетическими аккаунтами. Для Windows с Git Bash выполните команды в Git Bash.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```sh
+# Из корня репозитория
+MSYS2_ARG_CONV_EXCL='*' sh deploy/init-dev.sh
+WEB_ORIGIN=https://localhost:5173 docker compose --env-file .local/dev.env \
+  -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+cd frontend
+npm ci
+NODE_EXTRA_CA_CERTS=../.local/tls/cert.pem VEDU_TLS_DIR=../.local/tls npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+| Адрес | Назначение |
+| --- | --- |
+| [https://localhost:5173](https://localhost:5173) | Интерфейс. Браузеру нужен доверенный локальный сертификат из `.local/tls/cert.pem`. |
+| [http://127.0.0.1:8025](http://127.0.0.1:8025) | Mailpit. Откройте письмо тестового пользователя и введите код в интерфейсе. |
+| [https://localhost](https://localhost) | HTTPS API. Vite проксирует сюда `/api`, включая поток SSE. `VEDU_API_TARGET` позволяет указать другой HTTPS-адрес. |
+| [https://uploads.localhost](https://uploads.localhost) | Подписанные URL частей вложений. Для загрузки `WEB_ORIGIN` должен совпадать с адресом интерфейса. |
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+Сессия живёт в памяти вкладки. После перезагрузки страницы требуется повторный вход. Действия над задачами доступны по данным `allowedActions` и `allowedTransitions`; сервер повторно проверяет права и версию задачи.
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Проверки
 
-```
+| Команда или сценарий | Ожидаемый результат |
+| --- | --- |
+| `npm run lint` | ESLint завершится без ошибок и предупреждений. |
+| `npm test` | Проверки клиента подтверждают ротацию сессии, отказ при недействительном refresh-токене, обязательную причину возврата и ограничение передачи Bearer. |
+| `npm run build` | TypeScript и Vite соберут `frontend/dist`. |
+| `NODE_EXTRA_CA_CERTS=../.local/tls/cert.pem npm run test:live` | При работающем стенде проверяет регистрацию, жизненный цикл, SSE и отказ в доступе через прокси фронтенда. |
+| Сценарий с двумя аккаунтами | Автор создаёт команду и добавляет исполнителя. Исполнитель берёт задачу и передаёт на проверку. Автор возвращает с причиной, затем принимает повторно переданную задачу. Оба видят переходы и причину в истории. |
+| Смена состава команды | Создатель удаляет участника без открытых задач. У удалённого участника закрывается представление команды. |
+| Комментарий и вложение | Введите HTML как текст комментария. Прикрепите разрешённый файл, затем скачайте его. Текст остаётся текстом, файл сохраняется отдельно. |
+
+[Серверные проверки и стенд](../docs/DELIVERY.md) · [Требования безопасности](../docs/SECURITY_REQUIREMENTS.md) · [Контракт API](../docs/BACKEND_API.md)
+
+## Сборка
+
+Содержимое `dist` публикуется по HTTPS. Настройте тот же origin для статики и `/api`, проксируйте SSE без буферизации и укажите origin интерфейса в `WEB_ORIGIN` для загрузки вложений.
