@@ -59,6 +59,15 @@ export async function auth<T>(operation: string, body: unknown): Promise<T> {
   return read(await checked(response))
 }
 
+export async function resendCode(challengeId: string): Promise<Challenge | null> {
+  try {
+    return await auth<Challenge>('resend', { challengeId })
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 400 && error.code === 'INVALID_CODE') return null
+    throw error
+  }
+}
+
 export function createApi(initial: Session, onExpire: () => void, send = fetch) {
   let session: Session | null = initial
   let pending: Promise<void> | null = null
