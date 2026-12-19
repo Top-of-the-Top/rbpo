@@ -1,5 +1,7 @@
 ﻿# Паспорт проекта
 
+[Комплект ЕК3](docs/EK3.md) · [Свидетельства](docs/EVIDENCE_INDEX.md) · [Находки](docs/FINDINGS.md) · [Решение о выпуске](docs/RELEASE_DECISION.md) · [Повторная проверка](docs/VERIFICATION.md)
+
 ## Общие сведения
 
 **Название команды:** `top-of-the-top`  

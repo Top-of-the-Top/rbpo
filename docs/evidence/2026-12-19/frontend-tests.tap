@@ -1,0 +1,52 @@
+TAP version 13
+# Subtest: SR-10 resending requests a replacement using only the current challenge
+ok 1 - SR-10 resending requests a replacement using only the current challenge
+  ---
+  duration_ms: 40.4292
+  type: 'test'
+  ...
+# Subtest: SR-10 only INVALID_CODE on resend means the challenge must be restarted
+ok 2 - SR-10 only INVALID_CODE on resend means the challenge must be restarted
+  ---
+  duration_ms: 1.9184
+  type: 'test'
+  ...
+# Subtest: SR-14 a rate limit on resend does not invalidate the current challenge
+ok 3 - SR-14 a rate limit on resend does not invalidate the current challenge
+  ---
+  duration_ms: 1.0694
+  type: 'test'
+  ...
+# Subtest: SR-11 sends bearer and refreshes once across simultaneous requests
+ok 4 - SR-11 sends bearer and refreshes once across simultaneous requests
+  ---
+  duration_ms: 2.3404
+  type: 'test'
+  ...
+# Subtest: SR-11 rejects an invalid session without retrying the protected operation
+ok 5 - SR-11 rejects an invalid session without retrying the protected operation
+  ---
+  duration_ms: 0.8257
+  type: 'test'
+  ...
+# Subtest: SR-09 sends the version and the mandatory rework reason
+ok 6 - SR-09 sends the version and the mandatory rework reason
+  ---
+  duration_ms: 0.3254
+  type: 'test'
+  ...
+# Subtest: SR-15 never sends the bearer to absolute URLs or follows redirects
+ok 7 - SR-15 never sends the bearer to absolute URLs or follows redirects
+  ---
+  duration_ms: 0.8364
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 230.7382

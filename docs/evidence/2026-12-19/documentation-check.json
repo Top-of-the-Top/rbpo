@@ -1,0 +1,42 @@
+{
+  "checked_at_utc": "2026-12-19T10:54:37.689798+00:00",
+  "source_commit": "540b28a241251b941a65d28d24d99d8448044bfa",
+  "scope": "New EK3 documents and their entry links; local result integrity; YAML parse, not a GitLab pipeline run",
+  "files": [
+    "docs/EK3.md",
+    "docs/EVIDENCE_INDEX.md",
+    "docs/FINDINGS.md",
+    "docs/RELEASE_DECISION.md",
+    "docs/VERIFICATION.md",
+    "docs/DESIGN_DECISIONS.md",
+    "docs/EK3_FRONTEND.md",
+    "README.md",
+    "PROJECT.md",
+    "CONTRIBUTIONS.md"
+  ],
+  "local_links_checked": 190,
+  "defined_ids": {
+    "SR": 25,
+    "T": 10,
+    "D": 3
+  },
+  "evidence_metadata_checked": [
+    "frontend-audit.meta.json",
+    "frontend-build.meta.json",
+    "frontend-lint.meta.json",
+    "frontend-sbom.meta.json",
+    "frontend-tests.meta.json"
+  ],
+  "gitlab_ci_yaml_parse": "passed",
+  "artifact_retention": {
+    "frontend": "1 year",
+    "backend": "1 year",
+    "sast": "1 year",
+    "dependency_scan": "1 year",
+    "secret_scan": "1 year"
+  },
+  "git_diff_check_exit_code": 0,
+  "prose_style": "No em dash, colon or paragraph-final full stop in the seven EK3 documents outside code blocks",
+  "errors": [],
+  "executor": "Codex; no human verification claimed"
+}

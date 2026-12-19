@@ -1,0 +1,42 @@
+{
+  "source_commit": "540b28a241251b941a65d28d24d99d8448044bfa",
+  "started_at_utc": "2026-12-19T10:52:12.731211+00:00",
+  "finished_at_utc": "2026-12-19T10:52:15.538395+00:00",
+  "command": [
+    "npm",
+    "audit",
+    "--audit-level=high",
+    "--json",
+    "--fetch-retries=0",
+    "--fetch-timeout=15000"
+  ],
+  "working_directory": "frontend",
+  "exit_code": 0,
+  "stdout": "frontend-audit.json",
+  "stderr": "frontend-audit.stderr.txt",
+  "stdout_sha256": "49f9443c2922174a50f0c7d9965862299aecb45fa13d023b2fa4e6e15ce7e9af",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "node": "v24.13.0",
+  "npm": "11.6.2",
+  "source_sha256": {
+    "frontend/src/api.ts": "5a28a07f85192666d04f23b65f6eb8bdfe48cd67e3120741e33f5c02eb2ffee4",
+    "frontend/src/App.tsx": "2d9b3301fddd2e35e434e62b14ba64c507df490674fe9ebd71bb235bd0a54052",
+    "frontend/src/Attachments.tsx": "d60ddde5022a329f1d04b1c810a5df13ea3684713f58af6b22903095aeb04bab",
+    "frontend/src/Auth.tsx": "f6c83b66ec0507e066ee1a02a8950a8688a9ad608fbb6deb2903a4526c013ad2",
+    "frontend/src/data.ts": "283fd6d191d966effc07d033a1a33d2e325bf1df1074b59bf6762fd78d29fbb6",
+    "frontend/src/format.ts": "25c60bf20955e1bf4ad441f219fbe2f000fe4c413702fe2cfaf2e85117a28705",
+    "frontend/src/main.tsx": "dd1d28c1cb4257e855ef1af18f6096ba28c388b7f4be0cef7822b3f4a3c5d72f",
+    "frontend/src/styles.css": "3da2f10c29d8cc69c0100da48eb9542a59635f0210fde19926390bc5fa9979fd",
+    "frontend/src/TaskDialog.tsx": "bd3add0971cd3192ea55af244ee4816a45c207d2b4396658b11c769a59024e9b",
+    "frontend/src/ui.tsx": "8c8d8afa520472dd894f94baad150fca473b41140b2db465921ea863d66ae8fb",
+    "frontend/src/Workspace.tsx": "a33382eb7f5b906b63e3d3caa4f6782248394aa311e97059745ef18d233f905a",
+    "frontend/eslint.config.js": "f19395caf80173ffbd41ab74f8eef4fc26c042f84a937de4a6286ec5c13ad401",
+    "frontend/tsconfig.app.json": "bbcd078c923aa26585b32222f966a047948210372f3adbf41617e7553ef73e13",
+    "frontend/tsconfig.json": "ad28d132ee48d6e23917cf5827cace785d0fc01a44ca68b0dda51cc8c3fd3f52",
+    "frontend/tsconfig.node.json": "a9e6c7f6fd3ec455a6fe1d4fbb83091e774b62fe116008ab6d8c5e1e88af4629",
+    "frontend/vite.config.ts": "4505495192b9c4a949e5cb1c456ceb289c72e71196f8c6335c0a4e43b43c0b1a",
+    "frontend/package.json": "669cc2ca3ad73438e25361e5dced627e6575d009cba657b6e444cfab01ae1545",
+    "frontend/package-lock.json": "729609a170176722b9af02efde1ed1241ea6a8affde562f689804705c8e239dc"
+  },
+  "executor": "Codex; no human verification claimed"
+}
