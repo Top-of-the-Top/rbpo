@@ -1,0 +1,96 @@
+{
+  "recorded_at_utc": "2026-12-19T11:10:03.712976+00:00",
+  "provenance": "Derived triage of the redacted gitleaks.json supplied by the user in chat; not the original scanner artifact",
+  "job_id": 19144755605,
+  "job_commit": "c301e592",
+  "tool": "Gitleaks v8.30.1",
+  "rule_id": "generic-api-key",
+  "reported_findings": 10,
+  "reviewed_findings": [
+    {
+      "RuleID": "generic-api-key",
+      "File": "docs/evidence/2026-12-19/frontend-audit.meta.json",
+      "StartLine": 22,
+      "source_file": "frontend/src/api.ts",
+      "classification": "false_positive",
+      "basis": "Reported value equals SHA-256 of the referenced source file"
+    },
+    {
+      "RuleID": "generic-api-key",
+      "File": "docs/evidence/2026-12-19/frontend-audit.meta.json",
+      "StartLine": 25,
+      "source_file": "frontend/src/Auth.tsx",
+      "classification": "false_positive",
+      "basis": "Reported value equals SHA-256 of the referenced source file"
+    },
+    {
+      "RuleID": "generic-api-key",
+      "File": "docs/evidence/2026-12-19/frontend-build.meta.json",
+      "StartLine": 19,
+      "source_file": "frontend/src/api.ts",
+      "classification": "false_positive",
+      "basis": "Reported value equals SHA-256 of the referenced source file"
+    },
+    {
+      "RuleID": "generic-api-key",
+      "File": "docs/evidence/2026-12-19/frontend-build.meta.json",
+      "StartLine": 22,
+      "source_file": "frontend/src/Auth.tsx",
+      "classification": "false_positive",
+      "basis": "Reported value equals SHA-256 of the referenced source file"
+    },
+    {
+      "RuleID": "generic-api-key",
+      "File": "docs/evidence/2026-12-19/frontend-lint.meta.json",
+      "StartLine": 19,
+      "source_file": "frontend/src/api.ts",
+      "classification": "false_positive",
+      "basis": "Reported value equals SHA-256 of the referenced source file"
+    },
+    {
+      "RuleID": "generic-api-key",
+      "File": "docs/evidence/2026-12-19/frontend-lint.meta.json",
+      "StartLine": 22,
+      "source_file": "frontend/src/Auth.tsx",
+      "classification": "false_positive",
+      "basis": "Reported value equals SHA-256 of the referenced source file"
+    },
+    {
+      "RuleID": "generic-api-key",
+      "File": "docs/evidence/2026-12-19/frontend-sbom.meta.json",
+      "StartLine": 20,
+      "source_file": "frontend/src/api.ts",
+      "classification": "false_positive",
+      "basis": "Reported value equals SHA-256 of the referenced source file"
+    },
+    {
+      "RuleID": "generic-api-key",
+      "File": "docs/evidence/2026-12-19/frontend-sbom.meta.json",
+      "StartLine": 23,
+      "source_file": "frontend/src/Auth.tsx",
+      "classification": "false_positive",
+      "basis": "Reported value equals SHA-256 of the referenced source file"
+    },
+    {
+      "RuleID": "generic-api-key",
+      "File": "docs/evidence/2026-12-19/frontend-tests.meta.json",
+      "StartLine": 12,
+      "source_file": "frontend/src/api.ts",
+      "classification": "false_positive",
+      "basis": "Reported value equals SHA-256 of the referenced source file"
+    },
+    {
+      "RuleID": "generic-api-key",
+      "File": "docs/evidence/2026-12-19/frontend-tests.meta.json",
+      "StartLine": 13,
+      "source_file": "frontend/tests/api.test.mjs",
+      "classification": "false_positive",
+      "basis": "Reported value equals SHA-256 of the referenced source file"
+    }
+  ],
+  "change": "Source checksums migrated from path-keyed map to source_files entries with separate path and sha256 fields",
+  "source_checksums_verified": 76,
+  "source_and_report_hashes_preserved": true,
+  "scanner_configuration_changed": false,
+  "scanner_retest": "Not run locally; required on the updated commit in GitLab CI"
+}

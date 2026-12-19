@@ -1,0 +1,31 @@
+{
+  "source_commit": "540b28a241251b941a65d28d24d99d8448044bfa",
+  "started_recorded_at_utc": "2026-12-19T10:42:00.150636+00:00",
+  "command": "node --test --test-reporter=tap tests/api.test.mjs",
+  "working_directory": "frontend",
+  "node": "v24.13.0",
+  "platform": "Windows 11",
+  "exit_code": 0,
+  "report": "frontend-tests.tap",
+  "report_sha256": "0d76bb7209a6cb3ea558fa2cb6d2408d07c2cf503af839ff1fb449375180d1e5",
+  "scope": "API client unit tests with mocked HTTP responses; no browser, backend or external services",
+  "executor": "Codex; no human verification claimed",
+  "source_files": [
+    {
+      "path": "frontend/src/api.ts",
+      "sha256": "5a28a07f85192666d04f23b65f6eb8bdfe48cd67e3120741e33f5c02eb2ffee4"
+    },
+    {
+      "path": "frontend/tests/api.test.mjs",
+      "sha256": "bca7d09a61cedca37b1105d5c376b30118d3cd3001c91327c444a847c63fc855"
+    },
+    {
+      "path": "frontend/package.json",
+      "sha256": "669cc2ca3ad73438e25361e5dced627e6575d009cba657b6e444cfab01ae1545"
+    },
+    {
+      "path": "frontend/package-lock.json",
+      "sha256": "729609a170176722b9af02efde1ed1241ea6a8affde562f689804705c8e239dc"
+    }
+  ]
+}
