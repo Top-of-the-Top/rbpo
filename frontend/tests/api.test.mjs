@@ -1,9 +1,31 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createApi, transitionInput } from '../src/api.ts'
+import { auth, createApi, resendCode, transitionInput } from '../src/api.ts'
 
 const tokens = { accessToken: 'test-access', refreshToken: 'test-refresh' }
 const json = (body, status = 200) => Response.json(body, { status })
+
+test('SR-10 resending requests a replacement using only the current challenge', async t => {
+  const replacement = { challengeId: 'new', expiresAt: '2026-12-19T10:00:00Z' }
+  t.mock.method(globalThis, 'fetch', async (path, init) => {
+    assert.equal(path, '/api/auth/resend')
+    assert.equal(init.method, 'POST')
+    assert.deepEqual(JSON.parse(init.body), { challengeId: 'current' })
+    return json(replacement, 202)
+  })
+  assert.deepEqual(await resendCode('current'), replacement)
+})
+
+test('SR-10 only INVALID_CODE on resend means the challenge must be restarted', async t => {
+  t.mock.method(globalThis, 'fetch', async () => json({ code: 'INVALID_CODE' }, 400))
+  assert.equal(await resendCode('inactive'), null)
+  await assert.rejects(auth('verify', { challengeId: 'active', code: '000000' }), { code: 'INVALID_CODE' })
+})
+
+test('SR-14 a rate limit on resend does not invalidate the current challenge', async t => {
+  t.mock.method(globalThis, 'fetch', async () => json({ code: 'RATE_LIMITED' }, 429))
+  await assert.rejects(resendCode('active'), { status: 429, code: 'RATE_LIMITED' })
+})
 
 test('SR-11 sends bearer and refreshes once across simultaneous requests', async () => {
   let refreshes = 0
